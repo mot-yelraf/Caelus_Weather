@@ -4,73 +4,9 @@
 
 Caelus is a Python-based weather dashboard for Ecowitt LAN gateways/sensors and AcuRite PC Connect, Oregon Scientific WMR100-family, or Davis Vantage Vue with weather station and USB consoles connected locally to the same Raspberry Pi, Linux PC, Mac, or Windows PC running Caelus. Mulitiple stations can run simultaneously with separate histories.
 
-Supported Ecowitt gateways and their compatible WS sensor arrays:
-
-| Gateway | Manufacturer-listed compatible WS sensor arrays |
-| --- | --- |
-| [GW1100](https://oss.ecowitt.net/uploads/20241218/GW1100%20Manual%20.pdf) | WS68, WS69, WS80, WS85, WS90 |
-| [GW1200](https://oss.ecowitt.net/uploads/20240924/GW1200%20Manual.pdf) | WS68, WS69, WS80, WS85, WS90 |
-| [GW2000](https://oss.ecowitt.net/uploads/20250318/GW2000.pdf) | WS68, WS69, WS80, WS85, WS90 |
-| [GW3000](https://oss.ecowitt.net/uploads/20260320/GW3000Manual.pdf) | WS68, WS69, WS80, WS85, WS90 |
-
-Gateway and sensor must use the same regional radio frequency and compatible
-firmware. Available measurements depend on the sensor model; when multiple
-arrays are paired, the gateway's sensor-priority rules select the primary station
-values Caelus receives. GW2000/GW3000 integration is verified with protocol-derived
-test fixtures; physical gateway validation is still needed.
-
-Supported AcuRite console families use the shared PC Connect live USB adapter:
-
-| Console family | Related display/model numbers | USB setup |
-| --- | --- | --- |
-| **01536-RX** | 01536, 06056 | USB mode 4 automatically |
-| **01025** | 01025 | Select USB / PC Connect mode **4** on the console |
-| **01035** | 01035 | Select USB / PC Connect mode **4** on the console |
-| **01036** | 01036, 01092, 06006 | Select USB / PC Connect mode **4** on the console |
-| **01525** | 01525 | Select USB / PC Connect mode **4** on the console |
-| **02032** | 02032, 02032C, 02033, 01093, 06037 | Select USB / PC Connect mode **4** on the console |
-
-Choose the console family in **Settings > Station > AcuRite USB console**.
-For families with a mode menu, set mode 4 on the physical console before enabling
-collection and recheck it after a console power loss. Caelus does not change USB
-mode or read the console archive. Model selection supplies setup instructions;
-pressure decoding follows the calibration data in each report. Coverage is verified
-with synthetic protocol fixtures; physical validation of these models is still needed.
-Model groupings follow [AcuRite's PC Connect display list](https://support.acurite.com/hc/en-us/articles/1260802952850-PC-Connect-Display-Unit),
-with mode guidance from [WeeWX's AcuRite hardware guide](https://weewx.com/docs/5.5/hardware/acurite/).
-
-Set the AcuRite console's **Station altitude** in **Settings > Location** (feet
-with Imperial units, meters with Metric). New readings retain absolute pressure
-and store an altitude-adjusted barometric pressure estimate using the
-[NWS altimeter-setting formula](https://www.weather.gov/media/epz/wxcalc/altimeterSetting.pdf).
-This uses a standard atmosphere, rather than a temperature-based sea-level
-pressure reduction. Leave altitude blank for absolute pressure only. Historical
-rows remain unchanged; the adjusted value appears after the next successful poll.
-Ecowitt's gateway-supplied pressure is unchanged.
-
-For direct AcuRite USB setup and hardware validation, see the
-[AcuRite USB guide](docs/acurite_usb.md).
-
-Oregon Scientific USB acquisition targets **WMR100/N, WMR88/A, WMR180/A, and
-WMRS200**. Configure it under **Settings > Station > Oregon Scientific USB
-console**. It collects primary indoor/outdoor temperature and RH, wind, rain,
-pressure, and optional UV in a separate history. WMR200, WMR300, and WMR89 are
-excluded. Coverage is protocol-fixture based; physical model/platform validation
-is still required. See the [Oregon Scientific USB guide](docs/wmr100_usb.md).
-
-Davis **Vantage Vue** acquisition uses an installed USB virtual-serial or serial
-datalogger. Configure its local serial port and baud rate under **Settings >
-Station > Davis Vantage Vue**. It keeps a separate history and reads live weather,
-collector configuration, and radio diagnostics without modifying the console.
-Coverage is fixture-based; physical console/logger/platform validation remains
-outstanding. See the [Davis Vue setup guide](docs/davis_vue.md), including the
-USB logger's required virtual-serial mode.
-
-For adding station families, see the [weather adapter guide](docs/weather_adapters.md).
 
 For illustrated setup and operating instructions, see the
 [Caelus User Guide](docs/user_guide.md).
-
 
 ## Features
 
@@ -181,44 +117,177 @@ icons and a separate 512×512 maskable icon for adaptive launcher shapes. The
 manifest opens the dashboard in standalone mode when installed by a supporting
 browser.
 
-## Recovery and troubleshooting
+## Standalone installation
 
-Gateway polling retries automatically after failed requests and temporary database
-errors. After three consecutive connection failures for a read-only gateway API
-request, Caelus also tries that request in a fresh Python process. This allows
-readings to resume when the server process has lost LAN access but a new process
-can still reach the gateway. The worker has an eight-second deadline and a
-512 KiB response limit. Each poll continues trying the direct connection and
-returns to it automatically when it succeeds. HTTP errors and malformed data
-continue through normal polling retries.
+The installers ask where Caelus should be installed, defaulting to the existing
+`Caelus` folder under the user's home directory. The selected location is saved
+in the user's local configuration and offered again during later installations
+or updates. They copy the application into that user-owned runtime folder,
+create a private `.venv`, install the pinned modules in `requirements.txt`, and
+preserve the runtime `data` folder during later installations or updates. The
+installed desktop launcher opens Caelus in a centered, resizable pywebview window. Its
+default size is 1600 × 1000 pixels and is reduced automatically when the usable
+display is smaller. The installation includes Skyfield and its packaged DE421
+ephemeris, so eclipse calculations do not download astronomy data while Caelus
+is running.
 
-`/api/ecowitt/status` exposes `recovery_active` and fixed summaries in
-`connection_error`, `inventory_error`, and `last_error` when those failures occur.
-Full exception diagnostics remain in server logs rather than browser responses.
-An active recovery path can still report the gateway online when it is receiving
-valid readings. Connection-loss
-and recovery transitions are logged without repeating an outage warning on
-every poll. For a default macOS installation, inspect
-`/Users/<username>/Caelus/data/desktop-launch.log`; saved settings and observations
-remain in `/Users/<username>/Caelus/data/settings.json` and
-`/Users/<username>/Caelus/data/caelus.db`.
+The macOS launcher source is `scripts/macos_launcher.c`. Maintainers can rebuild
+the bundled universal executable with `bash scripts/build_macos_launcher.sh` on
+a Mac with Command Line Tools; installing Caelus does not require those tools.
 
-Polling starts independently of optional service failures. Forecast warmup runs
-in the background so an unavailable provider cannot hold up server readiness;
-later forecast and historical-weather requests retry and retain available cached
-data. Shutdown stops polling even if another service fails during cleanup.
+The desktop launcher starts the local server when necessary and stops that
+server when its window closes. If a healthy Caelus server is already running,
+the desktop window attaches to it. On macOS and Linux, quitting also checks for
+orphaned servers from the same installation owned by the current user and sends
+them a termination signal. Startup also clears these orphans before opening the
+dashboard, and macOS Quit runs cleanup through the native termination notification.
+Servers still owned by another process and explicit
+`CAELUS_GUI_URL` connections are left running.
+The separate server launcher remains available for unattended and LAN use.
 
-Manual `POST /poll` requests require the dashboard's `csrf_token` form field,
-like other browser mutation requests.
+### macOS
 
-`/healthz` reports whether the polling task is running; use the gateway status
-and latest reading timestamp to assess data freshness. A disconnected gateway,
-revoked macOS Local Network permission, or failed hardware still requires the
-underlying network or device problem to be corrected. The fallback uses the
-installed Python runtime and does not restart the application. Legacy gateway
-URLs with a path use their existing direct-request retry path. Fatal server
-exits require a desktop relaunch or an external service manager; the desktop
-launcher does not currently supervise a server after opening its window.
+With Python 3.11 or newer installed, run `install.sh` from the downloaded source
+directory. For example:
+
+```bash
+chmod +x /Users/alice/Downloads/Caelus_Weather/install.sh
+/Users/alice/Downloads/Caelus_Weather/install.sh
+```
+
+The installer creates `/Users/alice/Applications/Caelus.app`, following the
+Gaiascapes launcher pattern. Double-click it in Finder, or drag it to the Dock.
+The app points to the selected runtime; reinstalling updates that path. You can
+also run `/Users/alice/Caelus/run_caelus_gui.sh` directly. The Finder app uses a
+bundled native launcher for Intel and Apple Silicon, signed locally during
+installation, so macOS can associate local-network permission with Caelus.
+Allow Caelus in **System Settings → Privacy & Security → Local Network** when
+prompted; the first gateway request may fail while the prompt is open, and the
+next scheduled poll retries it. Startup failures show
+an alert, with details in `/Users/alice/Caelus/data/desktop-launch.log`.
+
+The application appears as Caelus in the macOS Dock and app switcher. The
+default runtime database is `/Users/alice/Caelus/data/caelus.db`. To run only
+the server, use `/Users/alice/Caelus/run_caelus.sh`.
+
+### Linux and Raspberry Pi OS Bookworm/Trixie
+
+The installer offers AcuRite and Oregon Scientific USB system setup and requests administrator
+authorization for its libusb package and device-specific udev rule. Run it as your
+normal account. macOS and Windows use their native HID drivers through bindings
+included in the standard install; see the [USB setup guide](docs/acurite_usb.md).
+
+Install the system dependencies, including eSpeak NG for announcements:
+
+```bash
+sudo apt update
+sudo apt install python3 python3-venv python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 espeak-ng
+```
+
+Then install and run Caelus. For a Raspberry Pi user named `pi`:
+
+```bash
+chmod +x /home/pi/Caelus_Weather/install.sh
+/home/pi/Caelus_Weather/install.sh
+/home/pi/Caelus/run_caelus_gui.sh
+```
+
+On Raspberry Pi OS Trixie, the desktop launcher uses WebKitGTK software
+rendering to avoid display corruption. Restart the desktop window after an
+update to apply the renderer settings.
+
+The default runtime database is `/home/pi/Caelus/data/caelus.db`. The same
+commands work on x86-64 or ARM Linux with the appropriate absolute home path.
+The installer creates the Caelus application-menu entry at
+`/home/pi/.local/share/applications/weather.caelus.Caelus.desktop` and its hicolor
+icon under `/home/pi/.local/share/icons` (or the configured `XDG_DATA_HOME`).
+Select Caelus from the application menu to open its desktop window. Use `/home/pi/Caelus/run_caelus.sh` for a
+headless server. A graphical GTK session using X11 or Wayland is required for
+the desktop launcher.
+
+### Windows 10/11
+
+Install Python 3.11 or newer from python.org with the Python launcher enabled.
+Open PowerShell and run the native installer:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File C:\Users\Alice\Downloads\Caelus_Weather\install.ps1
+C:\Users\Alice\Caelus\run_caelus_gui.cmd
+```
+
+The installer uses WinGet to install eSpeak NG if it is missing. On systems
+without WinGet, install the appropriate MSI from the
+[eSpeak NG releases](https://github.com/espeak-ng/espeak-ng/releases) before
+running the Caelus installer.
+
+The installer creates icon shortcuts named Caelus on the user's Desktop and in
+the Start menu's Caelus folder. Both point to the selected runtime and are updated
+when the installer is run again.
+
+The desktop window uses the installed Microsoft Edge WebView2 runtime and shows
+the native Caelus icon in its window and taskbar. The default runtime database
+is `C:\Users\Alice\Caelus\data\caelus.db`. Use
+`C:\Users\Alice\Caelus\run_caelus.cmd` for a headless server.
+
+After starting the Caelus server on any platform, open
+`http://127.0.0.1:8767` on the Caelus computer or
+`http://<Caelus-computer-LAN-IP>:8767` from another device
+on the same network. Caelus listens on all network interfaces by default; keep
+it on a trusted private LAN and allow inbound TCP port 8767 through the host
+firewall if needed.
+
+The graphical selector accepts either the `Caelus` installation folder itself
+or its parent directory. Selecting a folder named `Caelus` uses it directly;
+selecting any other folder creates or reuses a `Caelus` folder beneath it.
+macOS remembers the resulting absolute path in
+`/Users/<name>/.config/caelus/install-location`; Linux and Raspberry Pi use
+`/home/<name>/.config/caelus/install-location` unless `XDG_CONFIG_HOME` is set;
+Windows uses
+`C:\Users\<name>\AppData\Local\Caelus\install-location.txt`.
+
+For unattended installation or an exact custom folder name, set
+`CAELUS_INSTALL_DIR` before running `install.sh`, or pass `-InstallDir` to
+`install.ps1`. An explicit location skips the dialog and becomes the remembered
+location after installation succeeds. Existing `.venv` and `data` directories
+in that dedicated runtime folder are reused. A headless Unix installer without
+a graphical chooser uses the remembered location, or `/home/<name>/Caelus` on
+Linux and Raspberry Pi when no location has been saved.
+
+Override the desktop window geometry when needed. Omitting `CAELUS_GUI_X` and
+`CAELUS_GUI_Y` lets the operating system center the window:
+
+```bash
+CAELUS_GUI_WIDTH=1400 CAELUS_GUI_HEIGHT=900 /home/pi/Caelus/run_caelus_gui.sh
+```
+
+```powershell
+$env:CAELUS_GUI_WIDTH = "1400"
+$env:CAELUS_GUI_HEIGHT = "900"
+C:\Users\Alice\Caelus\run_caelus_gui.cmd
+```
+
+Override the application port when needed:
+
+```bash
+CAELUS_HTTP_PORT=8877 /home/pi/Caelus/run_caelus.sh
+```
+
+```powershell
+$env:CAELUS_HTTP_PORT = "8877"
+C:\Users\Alice\Caelus\run_caelus.cmd
+```
+
+To restrict Caelus to the local computer again, set `CAELUS_HTTP_HOST` to
+`127.0.0.1` before starting it:
+
+```bash
+CAELUS_HTTP_HOST=127.0.0.1 /home/pi/Caelus/run_caelus.sh
+```
+
+```powershell
+$env:CAELUS_HTTP_HOST = "127.0.0.1"
+C:\Users\Alice\Caelus\run_caelus.cmd
+```
 
 ## Language and region
 
@@ -399,6 +468,69 @@ IP location and enter coordinates manually if you do not want to use a public
 IP-geolocation service.
 
 ## Ecowitt gateway setup
+Supported Ecowitt gateways and their compatible WS sensor arrays:
+
+| Gateway | Manufacturer-listed compatible WS sensor arrays |
+| --- | --- |
+| [GW1100](https://oss.ecowitt.net/uploads/20241218/GW1100%20Manual%20.pdf) | WS68, WS69, WS80, WS85, WS90 |
+| [GW1200](https://oss.ecowitt.net/uploads/20240924/GW1200%20Manual.pdf) | WS68, WS69, WS80, WS85, WS90 |
+| [GW2000](https://oss.ecowitt.net/uploads/20250318/GW2000.pdf) | WS68, WS69, WS80, WS85, WS90 |
+| [GW3000](https://oss.ecowitt.net/uploads/20260320/GW3000Manual.pdf) | WS68, WS69, WS80, WS85, WS90 |
+
+Gateway and sensor must use the same regional radio frequency and compatible
+firmware. Available measurements depend on the sensor model; when multiple
+arrays are paired, the gateway's sensor-priority rules select the primary station
+values Caelus receives. GW2000/GW3000 integration is verified with protocol-derived
+test fixtures; physical gateway validation is still needed.
+
+Supported AcuRite console families use the shared PC Connect live USB adapter:
+
+| Console family | Related display/model numbers | USB setup |
+| --- | --- | --- |
+| **01536-RX** | 01536, 06056 | USB mode 4 automatically |
+| **01025** | 01025 | Select USB / PC Connect mode **4** on the console |
+| **01035** | 01035 | Select USB / PC Connect mode **4** on the console |
+| **01036** | 01036, 01092, 06006 | Select USB / PC Connect mode **4** on the console |
+| **01525** | 01525 | Select USB / PC Connect mode **4** on the console |
+| **02032** | 02032, 02032C, 02033, 01093, 06037 | Select USB / PC Connect mode **4** on the console |
+
+Choose the console family in **Settings > Station > AcuRite USB console**.
+For families with a mode menu, set mode 4 on the physical console before enabling
+collection and recheck it after a console power loss. Caelus does not change USB
+mode or read the console archive. Model selection supplies setup instructions;
+pressure decoding follows the calibration data in each report. Coverage is verified
+with synthetic protocol fixtures; physical validation of these models is still needed.
+Model groupings follow [AcuRite's PC Connect display list](https://support.acurite.com/hc/en-us/articles/1260802952850-PC-Connect-Display-Unit),
+with mode guidance from [WeeWX's AcuRite hardware guide](https://weewx.com/docs/5.5/hardware/acurite/).
+
+Set the AcuRite console's **Station altitude** in **Settings > Location** (feet
+with Imperial units, meters with Metric). New readings retain absolute pressure
+and store an altitude-adjusted barometric pressure estimate using the
+[NWS altimeter-setting formula](https://www.weather.gov/media/epz/wxcalc/altimeterSetting.pdf).
+This uses a standard atmosphere, rather than a temperature-based sea-level
+pressure reduction. Leave altitude blank for absolute pressure only. Historical
+rows remain unchanged; the adjusted value appears after the next successful poll.
+Ecowitt's gateway-supplied pressure is unchanged.
+
+For direct AcuRite USB setup and hardware validation, see the
+[AcuRite USB guide](docs/acurite_usb.md).
+
+Oregon Scientific USB acquisition targets **WMR100/N, WMR88/A, WMR180/A, and
+WMRS200**. Configure it under **Settings > Station > Oregon Scientific USB
+console**. It collects primary indoor/outdoor temperature and RH, wind, rain,
+pressure, and optional UV in a separate history. WMR200, WMR300, and WMR89 are
+excluded. Coverage is protocol-fixture based; physical model/platform validation
+is still required. See the [Oregon Scientific USB guide](docs/wmr100_usb.md).
+
+Davis **Vantage Vue** acquisition uses an installed USB virtual-serial or serial
+datalogger. Configure its local serial port and baud rate under **Settings >
+Station > Davis Vantage Vue**. It keeps a separate history and reads live weather,
+collector configuration, and radio diagnostics without modifying the console.
+Coverage is fixture-based; physical console/logger/platform validation remains
+outstanding. See the [Davis Vue setup guide](docs/davis_vue.md), including the
+USB logger's required virtual-serial mode.
+
+For adding station families, see the [weather adapter guide](docs/weather_adapters.md).
 
 New installations start with every station disabled. Enable and save the desired
 station under **Settings → Station** to begin acquisition. Updates preserve saved
@@ -429,179 +561,46 @@ unavailable. Caelus refreshes sensor inventory on each poll and keeps usable
 weather readings if the inventory request fails. Battery status is tracked at
 runtime.
 
-## Standalone installation
+# Recovery and troubleshooting
 
-The installers ask where Caelus should be installed, defaulting to the existing
-`Caelus` folder under the user's home directory. The selected location is saved
-in the user's local configuration and offered again during later installations
-or updates. They copy the application into that user-owned runtime folder,
-create a private `.venv`, install the pinned modules in `requirements.txt`, and
-preserve the runtime `data` folder during later installations or updates. The
-installed desktop launcher opens Caelus in a centered, resizable pywebview window. Its
-default size is 1600 × 1000 pixels and is reduced automatically when the usable
-display is smaller. The installation includes Skyfield and its packaged DE421
-ephemeris, so eclipse calculations do not download astronomy data while Caelus
-is running.
+Gateway polling retries automatically after failed requests and temporary database
+errors. After three consecutive connection failures for a read-only gateway API
+request, Caelus also tries that request in a fresh Python process. This allows
+readings to resume when the server process has lost LAN access but a new process
+can still reach the gateway. The worker has an eight-second deadline and a
+512 KiB response limit. Each poll continues trying the direct connection and
+returns to it automatically when it succeeds. HTTP errors and malformed data
+continue through normal polling retries.
 
-The macOS launcher source is `scripts/macos_launcher.c`. Maintainers can rebuild
-the bundled universal executable with `bash scripts/build_macos_launcher.sh` on
-a Mac with Command Line Tools; installing Caelus does not require those tools.
+`/api/ecowitt/status` exposes `recovery_active` and fixed summaries in
+`connection_error`, `inventory_error`, and `last_error` when those failures occur.
+Full exception diagnostics remain in server logs rather than browser responses.
+An active recovery path can still report the gateway online when it is receiving
+valid readings. Connection-loss
+and recovery transitions are logged without repeating an outage warning on
+every poll. For a default macOS installation, inspect
+`/Users/<username>/Caelus/data/desktop-launch.log`; saved settings and observations
+remain in `/Users/<username>/Caelus/data/settings.json` and
+`/Users/<username>/Caelus/data/caelus.db`.
 
-The desktop launcher starts the local server when necessary and stops that
-server when its window closes. If a healthy Caelus server is already running,
-the desktop window attaches to it. On macOS and Linux, quitting also checks for
-orphaned servers from the same installation owned by the current user and sends
-them a termination signal. Startup also clears these orphans before opening the
-dashboard, and macOS Quit runs cleanup through the native termination notification.
-Servers still owned by another process and explicit
-`CAELUS_GUI_URL` connections are left running.
-The separate server launcher remains available for unattended and LAN use.
+Polling starts independently of optional service failures. Forecast warmup runs
+in the background so an unavailable provider cannot hold up server readiness;
+later forecast and historical-weather requests retry and retain available cached
+data. Shutdown stops polling even if another service fails during cleanup.
 
-### macOS
+Manual `POST /poll` requests require the dashboard's `csrf_token` form field,
+like other browser mutation requests.
 
-With Python 3.11 or newer installed, run `install.sh` from the downloaded source
-directory. For example:
+`/healthz` reports whether the polling task is running; use the gateway status
+and latest reading timestamp to assess data freshness. A disconnected gateway,
+revoked macOS Local Network permission, or failed hardware still requires the
+underlying network or device problem to be corrected. The fallback uses the
+installed Python runtime and does not restart the application. Legacy gateway
+URLs with a path use their existing direct-request retry path. Fatal server
+exits require a desktop relaunch or an external service manager; the desktop
+launcher does not currently supervise a server after opening its window.
 
-```bash
-chmod +x /Users/alice/Downloads/Caelus_Weather/install.sh
-/Users/alice/Downloads/Caelus_Weather/install.sh
-```
-
-The installer creates `/Users/alice/Applications/Caelus.app`, following the
-Gaiascapes launcher pattern. Double-click it in Finder, or drag it to the Dock.
-The app points to the selected runtime; reinstalling updates that path. You can
-also run `/Users/alice/Caelus/run_caelus_gui.sh` directly. The Finder app uses a
-bundled native launcher for Intel and Apple Silicon, signed locally during
-installation, so macOS can associate local-network permission with Caelus.
-Allow Caelus in **System Settings → Privacy & Security → Local Network** when
-prompted; the first gateway request may fail while the prompt is open, and the
-next scheduled poll retries it. Startup failures show
-an alert, with details in `/Users/alice/Caelus/data/desktop-launch.log`.
-
-The application appears as Caelus in the macOS Dock and app switcher. The
-default runtime database is `/Users/alice/Caelus/data/caelus.db`. To run only
-the server, use `/Users/alice/Caelus/run_caelus.sh`.
-
-### Linux and Raspberry Pi OS Bookworm/Trixie
-
-The installer offers AcuRite and Oregon Scientific USB system setup and requests administrator
-authorization for its libusb package and device-specific udev rule. Run it as your
-normal account. macOS and Windows use their native HID drivers through bindings
-included in the standard install; see the [USB setup guide](docs/acurite_usb.md).
-
-Install the system dependencies, including eSpeak NG for announcements:
-
-```bash
-sudo apt update
-sudo apt install python3 python3-venv python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 espeak-ng
-```
-
-Then install and run Caelus. For a Raspberry Pi user named `pi`:
-
-```bash
-chmod +x /home/pi/Caelus_Weather/install.sh
-/home/pi/Caelus_Weather/install.sh
-/home/pi/Caelus/run_caelus_gui.sh
-```
-
-On Raspberry Pi OS Trixie, the desktop launcher uses WebKitGTK software
-rendering to avoid display corruption. Restart the desktop window after an
-update to apply the renderer settings.
-
-The default runtime database is `/home/pi/Caelus/data/caelus.db`. The same
-commands work on x86-64 or ARM Linux with the appropriate absolute home path.
-The installer creates the Caelus application-menu entry at
-`/home/pi/.local/share/applications/weather.caelus.Caelus.desktop` and its hicolor
-icon under `/home/pi/.local/share/icons` (or the configured `XDG_DATA_HOME`).
-Select Caelus from the application menu to open its desktop window. Use `/home/pi/Caelus/run_caelus.sh` for a
-headless server. A graphical GTK session using X11 or Wayland is required for
-the desktop launcher.
-
-### Windows 10/11
-
-Install Python 3.11 or newer from python.org with the Python launcher enabled.
-Open PowerShell and run the native installer:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File C:\Users\Alice\Downloads\Caelus_Weather\install.ps1
-C:\Users\Alice\Caelus\run_caelus_gui.cmd
-```
-
-The installer uses WinGet to install eSpeak NG if it is missing. On systems
-without WinGet, install the appropriate MSI from the
-[eSpeak NG releases](https://github.com/espeak-ng/espeak-ng/releases) before
-running the Caelus installer.
-
-The installer creates icon shortcuts named Caelus on the user's Desktop and in
-the Start menu's Caelus folder. Both point to the selected runtime and are updated
-when the installer is run again.
-
-The desktop window uses the installed Microsoft Edge WebView2 runtime and shows
-the native Caelus icon in its window and taskbar. The default runtime database
-is `C:\Users\Alice\Caelus\data\caelus.db`. Use
-`C:\Users\Alice\Caelus\run_caelus.cmd` for a headless server.
-
-After starting the Caelus server on any platform, open
-`http://127.0.0.1:8767` on the Caelus computer or
-`http://<Caelus-computer-LAN-IP>:8767` from another device
-on the same network. Caelus listens on all network interfaces by default; keep
-it on a trusted private LAN and allow inbound TCP port 8767 through the host
-firewall if needed.
-
-The graphical selector accepts either the `Caelus` installation folder itself
-or its parent directory. Selecting a folder named `Caelus` uses it directly;
-selecting any other folder creates or reuses a `Caelus` folder beneath it.
-macOS remembers the resulting absolute path in
-`/Users/<name>/.config/caelus/install-location`; Linux and Raspberry Pi use
-`/home/<name>/.config/caelus/install-location` unless `XDG_CONFIG_HOME` is set;
-Windows uses
-`C:\Users\<name>\AppData\Local\Caelus\install-location.txt`.
-
-For unattended installation or an exact custom folder name, set
-`CAELUS_INSTALL_DIR` before running `install.sh`, or pass `-InstallDir` to
-`install.ps1`. An explicit location skips the dialog and becomes the remembered
-location after installation succeeds. Existing `.venv` and `data` directories
-in that dedicated runtime folder are reused. A headless Unix installer without
-a graphical chooser uses the remembered location, or `/home/<name>/Caelus` on
-Linux and Raspberry Pi when no location has been saved.
-
-Override the desktop window geometry when needed. Omitting `CAELUS_GUI_X` and
-`CAELUS_GUI_Y` lets the operating system center the window:
-
-```bash
-CAELUS_GUI_WIDTH=1400 CAELUS_GUI_HEIGHT=900 /home/pi/Caelus/run_caelus_gui.sh
-```
-
-```powershell
-$env:CAELUS_GUI_WIDTH = "1400"
-$env:CAELUS_GUI_HEIGHT = "900"
-C:\Users\Alice\Caelus\run_caelus_gui.cmd
-```
-
-Override the application port when needed:
-
-```bash
-CAELUS_HTTP_PORT=8877 /home/pi/Caelus/run_caelus.sh
-```
-
-```powershell
-$env:CAELUS_HTTP_PORT = "8877"
-C:\Users\Alice\Caelus\run_caelus.cmd
-```
-
-To restrict Caelus to the local computer again, set `CAELUS_HTTP_HOST` to
-`127.0.0.1` before starting it:
-
-```bash
-CAELUS_HTTP_HOST=127.0.0.1 /home/pi/Caelus/run_caelus.sh
-```
-
-```powershell
-$env:CAELUS_HTTP_HOST = "127.0.0.1"
-C:\Users\Alice\Caelus\run_caelus.cmd
-```
-
-## Source development
+# Source development
 
 To run directly from a source checkout, open a terminal in your local clone of
 [Caelus_Weather](https://github.com/mot-yelraf/Caelus_Weather) and run:
