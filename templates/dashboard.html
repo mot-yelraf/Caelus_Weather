@@ -73,7 +73,11 @@
               </select>
             {% endif %}
           </div>
-          <div class="reading-hero"><div class="weather-symbol compact-symbol" aria-hidden="true"><span class="symbol-sun"></span><span class="symbol-cloud"></span></div><div><span class="temperature-number" data-reading-field="temperature">{{ reading(latest.get('temperature')) }}</span><span class="temperature-unit" data-reading-unit="temperature">{{ display_units.temperature }}</span><p>{{ t('Outdoor temperature') }}</p>
+          <div class="reading-hero">
+            <div class="reading-sky" data-reading-sky="{{ ('day' if moon.sun_is_up else 'night') if moon.get('daylight_hours') is not none else 'unknown' }}" aria-hidden="true">
+              <img data-reading-forecast-icon alt=""{% if forecast.ok and current_forecast %} src="/static/weather-glyphs/{{ current_forecast.icon_key }}.svg?v={{ version }}" title="{{ t('Forecast') }} · {{ t(current_forecast.condition) }}"{% else %} hidden{% endif %} />
+            </div>
+            <div><span class="temperature-number" data-reading-field="temperature">{{ reading(latest.get('temperature')) }}</span><span class="temperature-unit" data-reading-unit="temperature">{{ display_units.temperature }}</span><p>{{ t('Outdoor temperature') }}</p>
             <dl class="derived-temperatures">
               <div title="{{ t('Apparent temperature from temperature, humidity and wind in the shade') }}"><dt>{{ t('Feels Like') }}</dt><dd data-reading-field="feels_like" data-reading-suffix=" {{ display_units.feels_like }}">{{ reading(latest.get('feels_like'), ' ' ~ display_units.feels_like) }}</dd></div>
               <div title="{{ t('Calculated at 50°F (10°C) or below with wind above 3 mph (4.8 km/h); otherwise unavailable') }}"><dt>{{ t('Wind Chill') }}</dt><dd data-reading-field="wind_chill" data-reading-suffix=" {{ display_units.wind_chill }}">{{ reading(latest.get('wind_chill'), ' ' ~ display_units.wind_chill) }}</dd></div>

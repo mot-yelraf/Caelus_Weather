@@ -1227,6 +1227,7 @@ function displayClock(value, fallback) {
   }
   window.setInterval(refreshArchiveStatus, 5000);
 
+  const readingForecastIcon = document.querySelector("[data-reading-forecast-icon]");
   document.querySelectorAll("[data-hourly-carousel]").forEach((carousel) => {
     const hours = Array.from(carousel.querySelectorAll("[data-hourly-index]"));
     const previousButton = carousel.querySelector("[data-hourly-previous]");
@@ -1263,6 +1264,9 @@ function displayClock(value, fallback) {
       mainIcon.hidden = !icon;
       mainIcon.alt = icon?.alt || "";
       if (icon && mainIcon.src !== icon.src) mainIcon.src = icon.src;
+      readingForecastIcon.hidden = !icon;
+      if (icon && readingForecastIcon.src !== icon.src) readingForecastIcon.src = icon.src;
+      readingForecastIcon.title = icon ? `${t("Forecast")} · ${icon.alt}` : "";
       if (Number.isFinite(next)) currentForecastTimer = window.setTimeout(updateCurrentForecast, next - now);
     }
 
@@ -2962,6 +2966,8 @@ function displayClock(value, fallback) {
       const response = await fetch("/api/astronomy", {cache: "no-store"});
       if (!response.ok) return;
       const moon = await response.json();
+      document.querySelector("[data-reading-sky]").dataset.readingSky = moon.daylight_hours == null
+        ? "unknown" : (moon.sun_is_up ? "day" : "night");
       const lunarDate = document.getElementById("lunarDate");
       lunarDate.dateTime = moon.calendar_date;
       lunarDate.textContent = moon.calendar_date_label;

@@ -1,17 +1,19 @@
 # Forecast artwork and mapping contract
 
 Caelus follows `/Users/twfarley/Projects/Sensorius_AI` as the reference implementation.
-The copied artwork lives at `/Users/twfarley/Projects/Caelus_Weather/static/weather-glyphs`.
-Its `manifest.json` pins asset set `sensorius-nine-svg-1` with SHA-256 hashes for
-all nine SVGs and the unchanged reference attribution and license files.
+The artwork lives at `/Users/twfarley/Projects/Caelus_Weather/static/weather-glyphs`.
+Its `manifest.json` pins asset set `caelus-nine-svg-2` with SHA-256 hashes for
+all nine SVGs, attribution, and license.
 Twemoji v17.0.2 artwork and the Sensorius partly-cloudy-night adaptation are
-licensed under CC BY 4.0; see the copied `README.md` and `LICENSE-GRAPHICS`.
+licensed under CC BY 4.0. See the asset `README.md` and `LICENSE-GRAPHICS`.
 
-Treat the Sensorius files as authoritative. To update the set, copy its exact
-files, review the artwork/version change, and update the manifest hashes.
-`python3 -m pytest -q tests/test_forecast_contract.py` verifies the pinned copies.
-Do not independently redraw or optimize a project's SVGs. Local `<img>` elements
-render the weather artwork with condition descriptions as alternative text.
+Use the Sensorius files as the upstream source. Caelus uses lightly tinted cloud
+fills and thin gray outlines for readability at small sizes. When updating the
+set, review the upstream artwork, carry forward the contrast adjustment, and
+update the manifest hashes.
+`python3 -m pytest -q tests/test_forecast_contract.py` verifies the pinned artwork.
+Local `<img>` elements render the forecast artwork with condition descriptions
+as alternative text.
 
 ## Shared rules
 

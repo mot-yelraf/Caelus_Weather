@@ -1244,8 +1244,10 @@ def verify_current_forecast(page: Page, base_url: str) -> None:
     page.goto(base_url, wait_until="domcontentloaded")
     headline = page.locator(".forecast-headline")
     icon = page.locator(".forecast-main-icon")
+    reading_icon = page.locator("[data-reading-forecast-icon]")
     expect(headline).to_have_text("Clear")
     expect(icon).to_have_attribute("src", re.compile(r"/sunny\.svg\?"))
+    expect(reading_icon).to_have_attribute("src", re.compile(r"/sunny\.svg\?"))
     page.locator("[data-open-settings]").click()
     expect(page.locator("#settingsDialog")).to_be_visible()
     for index, condition, glyph in ((2, "Mostly clear", "clear-night"), (3, "Partly cloudy", "partly-cloudy")):
@@ -1254,15 +1256,25 @@ def verify_current_forecast(page: Page, base_url: str) -> None:
         expect(headline).to_have_text(condition)
         expect(icon).to_have_attribute("alt", condition)
         expect(icon).to_have_attribute("src", re.compile(rf"/{glyph}\.svg\?"))
+        expect(reading_icon).to_be_visible()
+        expect(reading_icon).to_have_attribute("src", re.compile(rf"/{glyph}\.svg\?"))
+        expect(reading_icon).to_have_attribute("title", f"Forecast · {condition}")
         expect(page.locator("#settingsDialog")).to_be_visible()
     page.close()
 
 
 def verify_station_footer(page: Page, base_url: str) -> None:
-    """Exercise battery and observation timestamp refreshes at desktop and phone widths."""
+    """Exercise live readings, day/night, and station status at desktop and phone widths."""
     status = {"enabled": True, "state": "online", "station": {"reporting": True, "battery_status": "OK"}}
     page.route("https://embed.windy.com/**", lambda route: route.abort())
     page.route("**/api/station/status*", lambda route: route.fulfill(json=status))
+    daylight = {"daylight_hours": 10, "sun_is_up": False}
+
+    def refresh_sky(route):
+        response = route.fetch()
+        route.fulfill(response=response, json={**response.json(), **daylight})
+
+    page.route("**/api/astronomy", refresh_sky)
     # Keep the footer exercise away from the independent hourly forecast reload.
     page.clock.install(time=datetime(2026, 10, 28, 12, 5, tzinfo=timezone.utc))
     page.goto(base_url, wait_until="domcontentloaded")
@@ -1273,6 +1285,9 @@ def verify_station_footer(page: Page, base_url: str) -> None:
         "poll_interval_seconds": 300,
     }))
     page.clock.fast_forward(301_000)
+    sky = page.locator("[data-reading-sky]")
+    expect(sky).to_have_attribute("data-reading-sky", "night")
+    expect(sky).to_have_css("background-image", re.compile(r"clear-night\.svg"))
     expect(page.locator('[data-reading-field="feels_like"]')).to_have_text("20 °F")
     expect(page.locator('[data-reading-field="wind_chill"]')).to_have_text("6.2 °F")
     footer = page.locator(".readings-footer")
@@ -1290,7 +1305,10 @@ def verify_station_footer(page: Page, base_url: str) -> None:
     expect(dot).to_have_css("background-color", "rgb(39, 156, 72)")
     assert dot.bounding_box()["width"] >= 12
     status["state"] = "offline"
+    daylight["sun_is_up"] = True
     page.clock.fast_forward(301_000)
+    expect(sky).to_have_attribute("data-reading-sky", "day")
+    expect(sky).to_have_css("background-image", re.compile(r"sunny\.svg"))
     expect(online).to_have_attribute("title", "Offline")
     expect(dot).to_have_css("background-color", "rgb(211, 47, 47)")
     status["state"] = "online"

@@ -16,7 +16,7 @@ import pytest
 
 import caelus.routes as routes_module
 from caelus import __version__
-from caelus.astronomy import FULL_MOON_NAMES, moon_phase_context
+from caelus.astronomy import FULL_MOON_NAMES, astronomy_context, moon_phase_context
 from caelus.gateway import EcowittGateway, EcowittGatewayError
 from caelus.routes import format_observation_time, register_routes
 from caelus.settings import AppSettings
@@ -326,6 +326,21 @@ def test_dashboard_dates_use_the_station_day_at_utc_midnight(monkeypatch) -> Non
     assert 'id="currentReadingsHeading">Relevés actuels - 11 décembre</h2>' in localized.text
     assert 'id="sunlightHeading">Ensoleillement - 11 décembre</h2>' in localized.text
     assert client.get("/api/astronomy", headers=headers).json()["calendar_month_day"] == "11 décembre"
+
+
+@pytest.mark.parametrize(("utc_hour", "sky"), [(2, "night"), (19, "day")])
+def test_current_readings_icon_follows_station_daylight(monkeypatch, utc_hour, sky) -> None:
+    app = make_app()
+    app.state.settings.latitude = 39.74
+    app.state.settings.longitude = -104.99
+    app.state.settings.timezone = "America/Denver"
+    instant = datetime(2026, 12, 13, utc_hour, tzinfo=timezone.utc)
+    monkeypatch.setattr(routes_module, "astronomy_context", lambda settings: astronomy_context(settings, instant))
+
+    response = TestClient(app).get("/")
+
+    assert response.status_code == 200
+    assert f'data-reading-sky="{sky}" aria-hidden="true"' in response.text
 
 
 def test_current_reading_api_uses_configured_refresh_interval() -> None:
@@ -911,6 +926,7 @@ def test_dashboard_tolerates_astronomy_payload_from_running_older_code(monkeypat
     response = TestClient(make_app()).get("/")
 
     assert response.status_code == 200
+    assert 'data-reading-sky="unknown"' in response.text
     assert 'data-bright-limb-angle="0"' in response.text
     assert 'data-phase-index="4" data-illumination="100"' in response.text
     assert 'id="daylightDuration">—</p>' in response.text
