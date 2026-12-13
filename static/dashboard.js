@@ -2965,6 +2965,11 @@ function displayClock(value, fallback) {
       const lunarDate = document.getElementById("lunarDate");
       lunarDate.dateTime = moon.calendar_date;
       lunarDate.textContent = moon.calendar_date_label;
+      if (moon.calendar_month_day) {
+        const headingDate = {date: moon.calendar_month_day};
+        document.getElementById("currentReadingsHeading").textContent = t("Current Readings - {date}", headingDate);
+        document.getElementById("sunlightHeading").textContent = t("Sunlight - {date}", headingDate);
+      }
       renderLocalMoon(moon);
       updatePhaseTimeline(moon.previous_phases || [], moon.upcoming_phases || []);
       document.getElementById("currentMoonName").textContent = t(moon.name);

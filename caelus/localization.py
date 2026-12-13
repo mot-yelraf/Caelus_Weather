@@ -112,6 +112,11 @@ class DisplayLocale:
             pattern = "full" if weekday else "long"
         return _display_digits(format_date(day, pattern, locale=locale), locale)
 
+    def month_day(self, day: date) -> str:
+        """Format a calendar date with a full month and no year."""
+        locale = _format_locale(self.region)
+        return _display_digits(format_skeleton("MMMMd", day, locale=locale), locale)
+
     def clock(self, value: str, fallback: str) -> str:
         """Format a station-local clock value using the selected hour cycle."""
         if self.region == DEFAULT_LOCALE or not value or value == "—":

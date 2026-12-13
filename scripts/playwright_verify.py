@@ -114,6 +114,16 @@ def verify_dashboard(page: Page, base_url: str) -> None:
     expect(page.locator("[data-today-forecast] h2")).to_have_text(
         re.compile(r"^Forecast for [A-Z][a-z]+, [A-Z][a-z]+ \d{1,2} \d{4}$")
     )
+    heading_size = page.locator("[data-today-forecast] h2").evaluate("el => getComputedStyle(el).fontSize")
+    expect(page.locator("#currentReadingsHeading")).to_have_text(re.compile(r"^Current Readings - [A-Z][a-z]+ \d{1,2}$"))
+    expect(page.locator("#sunlightHeading")).to_have_text(re.compile(r"^Sunlight - [A-Z][a-z]+ \d{1,2}$"))
+    for selector in (
+        "#currentReadingsHeading", "#sunlightHeading", ".map-heading h2",
+        ".lunar-heading h2", "#lunarDate", ".weather-metric-card h3",
+    ):
+        heading = page.locator(selector).first
+        expect(heading).to_have_css("font-family", "Georgia, serif")
+        expect(heading).to_have_css("font-size", heading_size)
     expect(page.locator(".forecast-headline")).to_have_text("Clear")
     expect(page.locator(".forecast-main-icon")).to_have_attribute("src", re.compile(r"/sunny\.svg\?"))
     expect(page.locator(".forecast-synopsis")).to_contain_text("NWS · original units")
@@ -859,11 +869,14 @@ def verify_metric_finishes(page: Page, base_url: str) -> None:
         graph_height = card.locator('.metric-visual').bounding_box()['height']
         assert abs(graph_height - 230) < 1
         page.set_viewport_size({"width": 1440, "height": 1200})
-        graph_stats = card.locator('.weather-metric-stats').bounding_box()
-        gauge_stats = page.locator('.weather-metric-card:visible').nth(1).locator('.weather-metric-stats').bounding_box()
-        assert graph_stats and gauge_stats
-        assert abs(graph_stats['y'] - gauge_stats['y']) < 1
-        page.set_viewport_size({"width": 1440, "height": 1200})
+        page.wait_for_function("""() => {
+            const [graph, gauge] = document.querySelectorAll(
+                '.weather-metric-card:not([hidden]) .weather-metric-stats'
+            );
+            return graph && gauge && Math.abs(
+                graph.getBoundingClientRect().top - gauge.getBoundingClientRect().top
+            ) < 1;
+        }""")
         card.screenshot(path=RESULTS / f'metric-graph-{tile_finish}.png')
         wind = page.locator('.weather-metric-card:visible').nth(3)
         for hours in (24, 6):
