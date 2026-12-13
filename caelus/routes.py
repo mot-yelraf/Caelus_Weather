@@ -796,7 +796,12 @@ def register_routes(app: FastAPI) -> None:
         calendar_date = datetime.fromisoformat(moon["updated_at"]).astimezone(ZoneInfo(settings.timezone)).date()
         locale = resolve_display_locale(settings.language_mode, request.headers.get("accept-language", ""))
         response.headers["Vary"] = "Accept-Language"
-        return {**moon, "calendar_date": calendar_date.isoformat(), "calendar_date_label": locale.heading_date(calendar_date)}
+        return {
+            **moon,
+            "calendar_date": calendar_date.isoformat(),
+            "calendar_date_label": locale.heading_date(calendar_date),
+            "calendar_month_day": locale.month_day(calendar_date),
+        }
 
     @app.get("/api/readings/current")
     async def get_current_reading(request: Request) -> Dict[str, Any]:

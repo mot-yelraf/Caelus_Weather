@@ -60,10 +60,11 @@
     </header>
 
     <main id="top" class="dashboard-shell">
+      {% set month_day = locale.month_day(dashboard_date) %}
       <section class="conditions-row" id="conditions" aria-label="{{ t('Weather overview') }}">
         <article class="glass-card readings-panel">
           <div class="readings-heading">
-            <h2 class="eyebrow">{{ t('Current readings') }}</h2>
+            <h2 class="tile-heading" id="currentReadingsHeading">{{ t('Current Readings - {date}', date=month_day) }}</h2>
             {% if available_stations %}
               <select class="station-picker" data-station-picker aria-label="{{ t('Weather station') }}">
                 {% for item in available_stations %}
@@ -184,7 +185,9 @@
         </article>
 
         <article class="glass-card daylight-card">
-          <div class="card-heading compact"><div><p class="eyebrow">{{ t('Sunlight today') }}</p><h2 id="daylightDuration">{{ moon.get('daylight_duration', '—') }}</h2></div><span class="sun-state" id="sunState">{{ t('Sun above horizon' if moon.get('sun_is_up', false) else 'Sun below horizon') }}</span></div>
+          <h2 class="tile-heading" id="sunlightHeading">{{ t('Sunlight - {date}', date=month_day) }}</h2>
+          <p class="daylight-duration" id="daylightDuration">{{ moon.get('daylight_duration', '—') }}</p>
+          <span class="sun-state" id="sunState">{{ t('Sun above horizon' if moon.get('sun_is_up', false) else 'Sun below horizon') }}</span>
           <div class="daylight-orbit" aria-hidden="true"><span class="daylight-sun" id="daylightSun" data-daylight-progress="{{ moon.get('daylight_progress', 0) }}">☀</span></div>
           <dl class="daylight-times"><div><dt>{{ t('Sunrise') }}</dt><dd id="mapSunriseTime">{{ locale.clock(moon.get('sunrise'), moon.get('sunrise_display', moon.get('sunrise', '—'))) }}</dd></div><div><dt>{{ t('Solar noon') }}</dt><dd id="solarNoonTime">{{ locale.clock(moon.get('solar_noon'), moon.get('solar_noon_display', moon.get('solar_noon', '—'))) }}</dd></div><div><dt>{{ t('Sunset') }}</dt><dd id="mapSunsetTime">{{ locale.clock(moon.get('sunset'), moon.get('sunset_display', moon.get('sunset', '—'))) }}</dd></div></dl>
           <section class="daylight-detail-section" aria-labelledby="nextSeasonHeading"><h3 id="nextSeasonHeading">{{ t('Next seasonal event') }}</h3><p class="next-season-note"><strong id="nextSeasonLabel">{{ t(moon.get('next_season_label', '—')) }}</strong><time id="nextSeasonDate" datetime="{{ moon.get('next_season_at', '') }}">{{ locale.date_label(moon.get('next_season_at', '')[:10], moon.get('next_season_date', '—'), 'yMMMd') }}</time></p></section>
@@ -195,7 +198,7 @@
       <section class="map-row" id="map">
         <article class="glass-card map-card">
           <div class="map-heading">
-            <h2 class="eyebrow">{{ t('Weather in motion') }}</h2>
+            <h2 class="tile-heading">{{ t('Weather in motion') }}</h2>
             <div class="map-tools"><button type="button" data-reset-windy>{{ t('Reload') }}</button><span>Windy</span></div>
           </div>
           <div class="windy-map-interaction" data-windy-interaction>

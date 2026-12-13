@@ -312,11 +312,20 @@ def test_dashboard_dates_use_the_station_day_at_utc_midnight(monkeypatch) -> Non
 
     response = client.get("/")
     assert '<h2>Forecast for Friday, December 11 2026</h2>' in response.text
+    assert 'id="currentReadingsHeading">Current Readings - December 11</h2>' in response.text
+    assert 'id="sunlightHeading">Sunlight - December 11</h2>' in response.text
     assert '<time id="lunarDate" datetime="2026-12-11">December 11 2026</time>' in response.text
     assert "Personal weather station" not in response.text
     astronomy = client.get("/api/astronomy").json()
     assert astronomy["calendar_date"] == "2026-12-11"
     assert astronomy["calendar_date_label"] == "December 11 2026"
+    assert astronomy["calendar_month_day"] == "December 11"
+
+    headers = {"Accept-Language": "fr-CA"}
+    localized = client.get("/", headers=headers)
+    assert 'id="currentReadingsHeading">Relevés actuels - 11 décembre</h2>' in localized.text
+    assert 'id="sunlightHeading">Ensoleillement - 11 décembre</h2>' in localized.text
+    assert client.get("/api/astronomy", headers=headers).json()["calendar_month_day"] == "11 décembre"
 
 
 def test_current_reading_api_uses_configured_refresh_interval() -> None:
@@ -434,7 +443,7 @@ def test_dashboard_includes_scene_themes_settings_modal_and_lunar_cycle() -> Non
     for phase in ("New moon", "First quarter", "Last quarter"):
         assert phase in response.text
     assert any(name in unescape(response.text) for name in FULL_MOON_NAMES.values())
-    for heading in ("Current readings", "Forecast for", "Sunlight today", "Weather in motion"):
+    for heading in ("Current Readings - ", "Forecast for", "Sunlight - ", "Weather in motion"):
         assert heading in response.text
     conditions_position = response.text.index('class="conditions-row"')
     sensor_position = response.text.index('class="weather-history"')
@@ -904,7 +913,7 @@ def test_dashboard_tolerates_astronomy_payload_from_running_older_code(monkeypat
     assert response.status_code == 200
     assert 'data-bright-limb-angle="0"' in response.text
     assert 'data-phase-index="4" data-illumination="100"' in response.text
-    assert 'id="daylightDuration">—</h2>' in response.text
+    assert 'id="daylightDuration">—</p>' in response.text
 
 
 def test_sunlight_card_layout_and_refresh_contract() -> None:
