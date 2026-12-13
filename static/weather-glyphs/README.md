@@ -11,4 +11,6 @@ snow=1f328, thunder=26c8, fog=1f32b, clear-night=1f319.
 
 partly-cloudy-night.svg is a Sensorius adaptation combining the crescent
 moon (1f319) and foreground cloud (2601), scaled and positioned together.
-It is also distributed under CC BY 4.0. The other artwork is unmodified.
+Caelus adds a light gray tint and a thin gray outline to clouds in the cloudy,
+partly cloudy, rain, snow, and thunder artwork for visibility at small sizes.
+The artwork and adaptations are distributed under CC BY 4.0.
