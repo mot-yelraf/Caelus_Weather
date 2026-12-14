@@ -285,10 +285,41 @@ def moon_phase_context(at: datetime | None = None) -> dict[str, Any]:
     }
 
 
-def _clock_label(at: datetime) -> str:
-    """Format a solar event with a portable 12-hour clock label."""
+def _clock_label(at: datetime | None) -> str:
+    """Format a horizon event with a portable 12-hour clock label."""
+    if at is None:
+        return "—"
     hour = at.hour % 12 or 12
     return f"{hour}:{at.minute:02d} {'AM' if at.hour < 12 else 'PM'}"
+
+
+def _day_sky(observer: Any, local: datetime, events: dict[str, datetime | None]) -> dict[str, Any]:
+    """Project elevations and event times onto the station's local calendar day."""
+    midnight = local.replace(hour=0, minute=0, second=0, microsecond=0)
+    start = midnight.astimezone(timezone.utc)
+    end = (midnight + timedelta(days=1)).astimezone(timezone.utc)
+    span = end - start
+
+    def x_position(at: datetime) -> float:
+        return round(1.5 + 97 * (at.astimezone(timezone.utc) - start) / span, 2)
+
+    def sun_altitude(at: datetime) -> float:
+        return sun_elevation(observer, at, with_refraction=False)
+
+    def y_position(altitude: float) -> float:
+        return round(50 - altitude / 2, 2)
+
+    # Sample elapsed time so 23- and 25-hour clock-change days remain continuous.
+    intervals = math.ceil(span.total_seconds() / 600)
+    instants = [start + span * (index / intervals) for index in range(intervals + 1)]
+    chart = {}
+    for name, elevation_at in (("sun", sun_altitude), ("moon", lambda at: _moon_elevation(observer, at))):
+        points = " ".join(f"{x_position(at)},{y_position(elevation_at(at))}" for at in instants)
+        chart[name] = {"path": points, "x": x_position(local), "y": y_position(elevation_at(local))}
+    chart["events"] = {
+        key: x_position(at) for key, at in events.items() if at is not None and start <= at < end
+    }
+    return chart
 
 
 def _polar_daylight_duration(local_date: Any, latitude: float) -> str:
@@ -516,30 +547,26 @@ def astronomy_context(settings: Any, at: datetime | None = None) -> dict[str, An
         # Calculate only the events the dashboard displays. Astral's aggregate
         # sun() also requires dawn and dusk, which may not exist at high
         # latitudes even when sunrise and sunset are available.
-        solar = {
-            "sunrise": sunrise(location.observer, date=today, tzinfo=tzinfo),
-            "sunset": sunset(location.observer, date=today, tzinfo=tzinfo),
-            "noon": noon(location.observer, date=today, tzinfo=tzinfo),
-        }
-        next_solar = {
-            "sunrise": sunrise(location.observer, date=tomorrow, tzinfo=tzinfo)
-        }
-
-        def lunar_event_for_day(event_fn: Any, event_date: Any) -> datetime | None:
-            """Return one local lunar event, tolerating no-rise/no-set dates."""
+        def event_for_day(event_fn: Any, event_date: Any) -> datetime | None:
+            """Return a station-local rise or set when the body crosses the horizon."""
             try:
                 return event_fn(location.observer, date=event_date, tzinfo=tzinfo)
             except ValueError:
                 return None
 
-        local_moonrise = lunar_event_for_day(moonrise, today)
-        local_moonset = lunar_event_for_day(moonset, today)
-        next_moonrise = lunar_event_for_day(moonrise, tomorrow)
-        next_moonset = lunar_event_for_day(moonset, tomorrow)
+        solar = {
+            "sunrise": event_for_day(sunrise, today),
+            "sunset": event_for_day(sunset, today),
+            "solar_noon": noon(location.observer, date=today, tzinfo=tzinfo),
+        }
+        local_moonrise = event_for_day(moonrise, today)
+        local_moonset = event_for_day(moonset, today)
         timeline_start = solar["sunrise"]
-        timeline_end = next_solar["sunrise"]
+        timeline_end = event_for_day(sunrise, tomorrow)
 
         def event_in_timeline(*events: datetime | None) -> datetime | None:
+            if timeline_start is None or timeline_end is None:
+                return None
             return next(
                 (
                     event
@@ -549,41 +576,47 @@ def astronomy_context(settings: Any, at: datetime | None = None) -> dict[str, An
                 None,
             )
 
-        timeline_moonrise = event_in_timeline(local_moonrise, next_moonrise)
-        timeline_moonset = event_in_timeline(local_moonset, next_moonset)
+        timeline_moonrise = event_in_timeline(local_moonrise, event_for_day(moonrise, tomorrow))
+        timeline_moonset = event_in_timeline(local_moonset, event_for_day(moonset, tomorrow))
         effective_sunset = solar["sunset"]
-        if effective_sunset <= solar["sunrise"]:
-            effective_sunset += timedelta(days=1)
-        daylight_seconds = (effective_sunset - solar["sunrise"]).total_seconds()
+        if timeline_start is not None and effective_sunset is not None:
+            if effective_sunset <= timeline_start:
+                effective_sunset += timedelta(days=1)
+            daylight_seconds = (effective_sunset - timeline_start).total_seconds()
+            sun_is_up = timeline_start <= local < effective_sunset
+            daylight_progress = round(100 * (local - timeline_start).total_seconds() / daylight_seconds)
+            daylight_progress = min(100, max(0, daylight_progress))
+        else:
+            midnight = local.replace(hour=0, minute=0, second=0, microsecond=0)
+            if timeline_start is not None:
+                daylight_seconds = (midnight + timedelta(days=1) - timeline_start).total_seconds()
+                sun_is_up = local >= timeline_start
+            elif effective_sunset is not None:
+                daylight_seconds = (effective_sunset - midnight).total_seconds()
+                sun_is_up = local < effective_sunset
+            else:
+                sun_is_up = sun_elevation(location.observer, local, with_refraction=False) > -0.833
+                daylight_seconds = 86_400 if sun_is_up else 0
+            daylight_progress = 100 if sun_is_up else 0
         daylight_minutes = round(daylight_seconds / 60)
         next_season = _next_season_event(observed_at, tzinfo)
         eclipse_calculation_available = _skyfield_runtime_if_installed() is not None
         next_eclipses = _next_visible_eclipses(
             observed_at, float(settings.latitude), float(settings.longitude), tzinfo
         )
-        if local <= solar["sunrise"]:
-            daylight_progress = 0
-        elif local >= effective_sunset:
-            daylight_progress = 100
-        else:
-            daylight_progress = round((local - solar["sunrise"]).total_seconds() / daylight_seconds * 100)
+        events = {**solar, "moonrise": local_moonrise, "moonset": local_moonset}
         result.update(
-            sunrise=solar["sunrise"].strftime("%H:%M"),
-            sunset=solar["sunset"].strftime("%H:%M"),
-            next_sunrise=next_solar["sunrise"].strftime("%H:%M"),
-            moonrise=local_moonrise.strftime("%H:%M") if local_moonrise else "—",
-            moonset=local_moonset.strftime("%H:%M") if local_moonset else "—",
+            **{key: event.strftime("%H:%M") if event else "—" for key, event in events.items()},
+            **{f"{key}_display": _clock_label(event) for key, event in events.items()},
+            day_sky=_day_sky(location.observer, local, events),
+            next_sunrise=timeline_end.strftime("%H:%M") if timeline_end else "—",
             timeline_moonrise=timeline_moonrise.strftime("%H:%M") if timeline_moonrise else "—",
             timeline_moonset=timeline_moonset.strftime("%H:%M") if timeline_moonset else "—",
-            timeline_start_at=timeline_start.isoformat(),
-            timeline_sunset_at=effective_sunset.isoformat(),
-            timeline_end_at=timeline_end.isoformat(),
+            timeline_start_at=timeline_start.isoformat() if timeline_start and timeline_end else "",
+            timeline_sunset_at=effective_sunset.isoformat() if effective_sunset else "",
+            timeline_end_at=timeline_end.isoformat() if timeline_start and timeline_end else "",
             timeline_moonrise_at=timeline_moonrise.isoformat() if timeline_moonrise else "",
             timeline_moonset_at=timeline_moonset.isoformat() if timeline_moonset else "",
-            solar_noon=solar["noon"].strftime("%H:%M"),
-            sunrise_display=_clock_label(solar["sunrise"]),
-            sunset_display=_clock_label(solar["sunset"]),
-            solar_noon_display=_clock_label(solar["noon"]),
             daylight_hours=round(daylight_seconds / 3600, 2),
             daylight_duration=f"{daylight_minutes // 60}h {daylight_minutes % 60:02d}m",
             north_pole_daylight=_polar_daylight_duration(observed_at.date(), 90.0),
@@ -594,7 +627,7 @@ def astronomy_context(settings: Any, at: datetime | None = None) -> dict[str, An
             next_eclipses=next_eclipses,
             eclipse_calculation_available=eclipse_calculation_available,
             daylight_progress=daylight_progress,
-            sun_is_up=solar["sunrise"] <= local < effective_sunset,
+            sun_is_up=sun_is_up,
             moon_altitude=round(_moon_elevation(location.observer, observed_at), 1),
             bright_limb_angle=local_bright_limb_angle(location.observer, observed_at),
             disk_rotation=local_lunar_north_angle(location.observer, observed_at),
@@ -628,6 +661,9 @@ def astronomy_context(settings: Any, at: datetime | None = None) -> dict[str, An
             sunrise_display="—",
             sunset_display="—",
             solar_noon_display="—",
+            moonrise_display="—",
+            moonset_display="—",
+            day_sky={},
             daylight_hours=None,
             daylight_duration="—",
             north_pole_daylight="—",

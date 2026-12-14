@@ -6,7 +6,7 @@ Caelus is a local weather dashboard and history service for Ecowitt LAN gateways
 
 This guide is for day-to-day users. You do not need to understand Python, FastAPI, or SQLite to operate Caelus.
 
-The dashboard overview screenshot was refreshed on December 11, 2026, using a simulated Ecowitt station. The full-dashboard screenshot was captured on October 19, 2026. Other dashboard screenshots were updated on September 30, 2026. The desktop and mobile Settings screenshots were refreshed on December 8, 2026. The Ecowitt, AcuRite, Oregon Scientific, and Davis connection detail screenshots were updated on November 19, 2026. Enter your own coordinates and gateway address during setup. Your location, readings, gateway model, forecast, lunar view, and available metrics will differ.
+The dashboard overview screenshot was refreshed on December 14, 2026, using a simulated Ecowitt station and the existing Windy map image. The full-dashboard screenshot was captured on October 19, 2026. Other dashboard screenshots were updated on September 30, 2026. The desktop and mobile Settings screenshots were refreshed on December 8, 2026. The Ecowitt, AcuRite, Oregon Scientific, and Davis connection detail screenshots were updated on November 19, 2026. Enter your own coordinates and gateway address during setup. Your location, readings, gateway model, forecast, lunar view, and available metrics will differ.
 
 ## Open Caelus
 
@@ -325,7 +325,7 @@ In **Weekly Archive Destination**, choose **Local only**, **Synced folder**, or 
 
 ## Dashboard Overview
 
-On a wide screen, the first row contains **Current readings**, **Today’s forecast**, and **Sunlight today**. The next row places the **Windy** map on the left and **Lunar Calendar** on the right in equal-width tiles. Together they span the same width as the four-column **24-hour sensor metrics** rows below. Narrow screens stack the tiles vertically.
+On a wide screen, the first row contains **Current readings**, **Today’s forecast**, and **Sunlight**. The next row places the **Windy** map on the left and **Lunar Calendar** on the right in equal-width tiles. Together they span the same width as the four-column **24-hour sensor metrics** rows below. Narrow screens stack the tiles vertically.
 
 Exports are available under **Settings > Data > Download Data**.
 
@@ -356,7 +356,7 @@ The provider label identifies the active forecast source. When a provider is tem
 
 ### Sunlight and Seasonal Information
 
-The **Sunlight today** card uses the saved coordinates and timezone. Sunrise, solar noon, sunset, daylight duration, and the daylight track come from the same local-date calculation. It also shows the next seasonal event and locally visible eclipse information when the astronomy data package is available.
+The **Sunlight** card uses the saved coordinates and timezone to plot the Sun and Moon above and below the horizon across the local day. Dots mark their current positions. Sunrise, solar noon, and sunset appear above the chart. Moonrise and moonset appear below it. The card also shows the daylight duration, the next seasonal event, and locally visible eclipses when the astronomy data package is available.
 
 If eclipse calculations are unavailable, rerun the Caelus installer so the packaged astronomy data is installed in the Caelus runtime.
 

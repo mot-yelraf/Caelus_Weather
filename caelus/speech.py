@@ -16,6 +16,7 @@ from caelus.localization import DisplayLocale
 
 VOICE_CHOICES = ("none", "male", "female")
 SPEECH_PAUSE_MS = 10
+ESPEAK_WORDS_PER_MINUTE = 155
 SAY = Path("/usr/bin/say")
 # Candidates are ordered female, then male, within each Apple locale.
 APPLE_VOICES = {
@@ -25,7 +26,7 @@ APPLE_VOICES = {
     "en_US": (("Samantha", "Victoria"), ("Reed", "Eddy", "Alex", "Fred")),
     "es_ES": (("Mónica", "Monica"), ("Jorge",)),
     "es_MX": (("Paulina",), ("Juan",)),
-    "fr_CA": (("Amélie", "Amelie"), ("Nicolas",)),
+    "fr_CA": (("Amélie", "Amelie", "Flo"), ("Nicolas", "Reed", "Eddy")),
     "fr_FR": (("Audrey", "Aurélie", "Aurelie"), ("Thomas", "Jacques")),
     "hi_IN": (("Lekha",), ()),
     "it_IT": (("Alice",), ("Luca",)),
@@ -35,24 +36,36 @@ APPLE_VOICES = {
     "pt_BR": (("Luciana",), ("Felipe",)),
     "pt_PT": (("Joana",), ("Joaquim",)),
     "uk_UA": (("Lesya",), ()),
-    "zh_CN": (("Tingting",), ()),
+    "zh_CN": (("Tingting", "Flo"), ("Reed", "Eddy")),
 }
 DEFAULT_APPLE_LOCALES = {
     "ar": "ar_001", "de": "de_DE", "en": "en_US", "es": "es_MX", "fr": "fr_FR",
     "hi": "hi_IN", "it": "it_IT", "ja": "ja_JP", "nl": "nl_NL", "pl": "pl_PL",
     "pt": "pt_BR", "uk": "uk_UA", "zh": "zh_CN",
 }
+# Use native voice identifiers so +m2 and +f2 also apply to regional voices.
+# Canadian French requires MBROLA, so use native France French for fr-CA.
+DEFAULT_ESPEAK_VOICES = {
+    "ar": "ar", "de": "de", "en": "en-us", "es": "es-419", "fr": "roa/fr",
+    "hi": "hi", "it": "it", "ja": "ja", "nl": "nl", "pl": "pl",
+    "pt": "pt-br", "uk": "uk", "zh": "cmn",
+}
+REGIONAL_ESPEAK_VOICES = {
+    "en-GB": "gmw/en",
+    "es-ES": "es",
+    "fr-BE": "fr-be",
+    "fr-CH": "fr-ch",
+    "pt-PT": "pt",
+}
 
 
 def _voice_locales(locale: DisplayLocale) -> tuple[str, str]:
     language = locale.language.split("-")[0]
-    apple = locale.region.replace("-", "_")
-    if apple not in APPLE_VOICES or not apple.startswith(f"{language}_"):
+    region = locale.region if locale.region.split("-")[0] == language else locale.language
+    apple = region.replace("-", "_")
+    if apple not in APPLE_VOICES:
         apple = DEFAULT_APPLE_LOCALES[language]
-    espeak = {
-        "en_GB": "en-gb", "en_US": "en-us", "es_MX": "es-419", "pt_PT": "pt-pt",
-        "pt_BR": "pt-br", "zh_CN": "cmn",
-    }.get(apple, language)
+    espeak = REGIONAL_ESPEAK_VOICES.get(region, DEFAULT_ESPEAK_VOICES[language])
     return apple, espeak
 
 
@@ -132,7 +145,8 @@ def render_speech(text: str | list[str], locale: DisplayLocale, voice: str) -> t
         variant = "m2" if voice == "male" else "f2"
         spoken = f' <break time="{SPEECH_PAUSE_MS}ms"/> '.join(escape(part, quote=False) for part in parts)
         try:
-            _run([executable, "-v", f"{espeak_locale}+{variant}", "-m", "-w", str(output), "--stdin"],
+            _run([executable, "-s", str(ESPEAK_WORDS_PER_MINUTE), "-v", f"{espeak_locale}+{variant}",
+                  "-m", "-w", str(output), "--stdin"],
                  text=spoken.encode("utf-8"))
             return _read_audio(output), "eSpeak NG"
         except (OSError, EOFError, RuntimeError, ValueError, subprocess.TimeoutExpired, wave.Error) as exc:

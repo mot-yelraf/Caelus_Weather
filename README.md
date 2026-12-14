@@ -69,9 +69,10 @@ For illustrated setup and operating instructions, see the
   detailed lunar surface texture remains visible through the calculated phase
   and every phase marker is rendered as a representative local-sky view, with
   an optional reference view and sunrise-to-sunrise Sun/Moon event timelines
-- Sunrise, solar noon, sunset, total daylight, polar daylight, the next
-  seasonal event, and locally visible eclipse details calculated offline with
-  Skyfield beside the regional map
+- A Sunlight tile with local-day Sun and Moon elevation paths, sunrise,
+  solar noon, sunset, moonrise, moonset, and total daylight. The tile also shows
+  the next seasonal event and locally visible eclipses calculated offline with
+  Skyfield.
 - Automatic IP-based coordinate/timezone detection with Astral sunrise and
   sunset calculations
 - Selectable MET Norway, Open-Meteo, or US National Weather Service forecasts
@@ -387,7 +388,8 @@ maintenance separate from SFTP. Data shows the last successful SFTP copy.
 Open **Settings → Forecast**, expand **Voice**, and choose **None**, **Male**, or
 **Female**. **Test voice** plays a preview in your browser and shows which engine
 generated it. Caelus uses the built-in `say` command on macOS and requires a
-matching installed macOS voice. Linux, Raspberry Pi, and Windows use eSpeak NG.
+matching installed macOS voice. Linux, Raspberry Pi, and Windows use eSpeak NG
+at 155 words per minute.
 Scheduled playback on Linux and Raspberry Pi also needs `paplay` or `aplay`
 and an audio output the Caelus process can access.
 
@@ -418,8 +420,11 @@ least one saved announcement is enabled and a voice is selected.
 
 Choose the speech language in **Settings → Appearance → Language & Region**.
 When you save **System**, Caelus remembers that browser’s language and region
-for scheduled speech and voice previews. Before the first Appearance save,
-announcements use US English. Speech generation runs locally.
+for scheduled speech and voice previews. Caelus uses the saved dialect where the
+engine has a matching voice and otherwise uses a voice in the same language.
+For example, eSpeak NG uses its built-in France French voice for Canadian French.
+Before the first Appearance save, announcements use US English. Speech generation
+runs locally.
 
 ### Siri on macOS
 
