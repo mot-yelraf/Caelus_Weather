@@ -189,8 +189,9 @@
         </article>
 
         <article class="glass-card daylight-card">
-          <h2 class="tile-heading" id="sunlightHeading">{{ t('Sunlight - {date}', date=month_day) }}</h2>
-          <p class="daylight-duration" id="daylightDuration">{{ moon.get('daylight_duration', '—') }}</p>
+          <h2 class="tile-heading" id="sunlightHeading">{{ t('Sun & Moon - {date}', date=month_day) }}</h2>
+          {% set daylight_duration = moon.get('daylight_duration', '—') %}
+          <p class="daylight-duration" id="daylightDuration">{{ t('{duration} of daylight', duration=daylight_duration) if daylight_duration != '—' else daylight_duration }}</p>
           <span class="sun-state" id="sunState">{{ t('Sun above horizon' if moon.get('sun_is_up', false) else 'Sun below horizon') }}</span>
           {% set day_sky = moon.get('day_sky', {}) %}
           {% set sky_events = day_sky.get('events', {}) %}

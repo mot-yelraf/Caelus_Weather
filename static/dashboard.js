@@ -3017,7 +3017,7 @@ function displayClock(value, fallback) {
       if (moon.calendar_month_day) {
         const headingDate = {date: moon.calendar_month_day};
         document.getElementById("currentReadingsHeading").textContent = t("Current Readings - {date}", headingDate);
-        document.getElementById("sunlightHeading").textContent = t("Sunlight - {date}", headingDate);
+        document.getElementById("sunlightHeading").textContent = t("Sun & Moon - {date}", headingDate);
       }
       renderLocalMoon(moon);
       updatePhaseTimeline(moon.previous_phases || [], moon.upcoming_phases || []);
@@ -3031,7 +3031,9 @@ function displayClock(value, fallback) {
         });
       updateLunarEventTimeline(moon);
       updateDaySky(moon);
-      document.getElementById("daylightDuration").textContent = moon.daylight_duration;
+      const daylightDuration = moon.daylight_duration ?? "—";
+      document.getElementById("daylightDuration").textContent = daylightDuration === "—"
+        ? daylightDuration : t("{duration} of daylight", {duration: daylightDuration});
       document.getElementById("nextSeasonLabel").textContent = t(moon.next_season_label ?? "—");
       const nextSeasonDate = document.getElementById("nextSeasonDate");
       nextSeasonDate.textContent = displayDate(moon.next_season_at?.slice(0, 10), moon.next_season_date ?? "—", {timeZone: "UTC", dateStyle: "medium"});
