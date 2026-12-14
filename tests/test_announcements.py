@@ -424,12 +424,44 @@ def test_espeak_uses_matching_voice_and_pauses_between_items(monkeypatch, system
     monkeypatch.setattr(speech, "_espeak_executable", lambda: "espeak-ng")
 
     def run(args, *, text):
-        assert args[:5] == ["espeak-ng", "-v", "en-us+m2", "-m", "-w"]
+        assert args[:7] == ["espeak-ng", "-s", "155", "-v", "en-us+m2", "-m", "-w"]
+        assert args[8:] == ["--stdin"]
         assert text == b'Wind &amp; rain. <break time="10ms"/> &lt;Cloudy&gt;.'
-        Path(args[5]).write_bytes(audio_sample())
+        Path(args[7]).write_bytes(audio_sample())
 
     monkeypatch.setattr(speech, "_run", run)
     assert speech.render_speech(["Wind & rain.", "<Cloudy>."], DisplayLocale(), "male") == (audio_sample(), "eSpeak NG")
+
+
+@pytest.mark.parametrize(("preference", "apple", "espeak"), [
+    ("ar-EG", "ar_001", "ar"),
+    ("de-DE", "de_DE", "de"),
+    ("en-GB", "en_GB", "gmw/en"),
+    ("en-US", "en_US", "en-us"),
+    ("es-419", "es_MX", "es-419"),
+    ("es-AR", "es_MX", "es-419"),
+    ("es-ES", "es_ES", "es"),
+    ("es-MX", "es_MX", "es-419"),
+    ("fr-CA", "fr_CA", "roa/fr"),
+    ("fr-FR", "fr_FR", "roa/fr"),
+    ("fr-BE", "fr_FR", "fr-be"),
+    ("fr-CH", "fr_FR", "fr-ch"),
+    ("hi-IN", "hi_IN", "hi"),
+    ("it-IT", "it_IT", "it"),
+    ("ja-JP", "ja_JP", "ja"),
+    ("nl-NL", "nl_NL", "nl"),
+    ("pl-PL", "pl_PL", "pl"),
+    ("pt-BR", "pt_BR", "pt-br"),
+    ("pt-PT", "pt_PT", "pt"),
+    ("uk-UA", "uk_UA", "uk"),
+    ("zh-CN", "zh_CN", "cmn"),
+    ("zh-Hant-TW", "en_US", "en-us"),
+])
+def test_saved_announcement_language_selects_engine_voices(preference, apple, espeak):
+    settings = AppSettings(language_mode="system", announcement_locale=preference)
+    assert speech._voice_locales(announcements.announcement_locale(settings)) == (apple, espeak)
+    settings.language_mode = "english"
+    assert speech._voice_locales(announcements.announcement_locale(settings)) == ("en_US", "en-us")
 
 
 @pytest.mark.parametrize("empty_reed", [False, True])

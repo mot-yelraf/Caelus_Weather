@@ -2,6 +2,8 @@ import sys
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
+import pytest
+
 import caelus.astronomy as astronomy_module
 from caelus.astronomy import astronomy_context, moon_phase_context
 
@@ -58,6 +60,13 @@ def test_astronomy_context_includes_local_daylight_duration() -> None:
     assert result["sunset_display"] == "8:05 PM"
     assert result["next_sunrise"] == "06:32"
 
+    chart = result["day_sky"]
+    assert chart["sun"]["x"] == 50  # Noon on the station clock.
+    assert chart["sun"]["y"] < 50   # Above the plotted horizon.
+    assert chart["events"]["sunrise"] < chart["events"]["solar_noon"] < chart["events"]["sunset"]
+    assert len(chart["moon"]["path"].split()) == 145
+    assert result["moonrise_display"].endswith((" AM", " PM"))
+
     timeline_start = datetime.fromisoformat(result["timeline_start_at"])
     timeline_sunset = datetime.fromisoformat(result["timeline_sunset_at"])
     timeline_end = datetime.fromisoformat(result["timeline_end_at"])
@@ -65,6 +74,30 @@ def test_astronomy_context_includes_local_daylight_duration() -> None:
     for event_key in ("timeline_moonrise_at", "timeline_moonset_at"):
         event = datetime.fromisoformat(result[event_key])
         assert timeline_start <= event <= timeline_end
+
+
+def test_day_sky_spans_actual_elapsed_time_on_clock_change_day() -> None:
+    settings = SimpleNamespace(
+        timezone="America/Denver", location_name="Silver City", latitude=32.77, longitude=-108.28
+    )
+    result = astronomy_context(settings, datetime(2026, 11, 1, 19, tzinfo=timezone.utc))
+    chart = result["day_sky"]
+    assert len(chart["sun"]["path"].split()) == 151  # 25 hours at six intervals per hour.
+    assert chart["sun"]["x"] == chart["moon"]["x"] == 51.94  # Noon is 13 elapsed hours after midnight.
+
+
+@pytest.mark.parametrize(("month", "daylight_hours", "sun_is_up"), [(6, 24, True), (12, 0, False)])
+def test_day_sky_plots_polar_days_without_sunrise_or_sunset(month, daylight_hours, sun_is_up) -> None:
+    settings = SimpleNamespace(
+        timezone="Europe/Oslo", location_name="Longyearbyen", latitude=78.22, longitude=15.65
+    )
+    result = astronomy_context(settings, datetime(2026, month, 21, 12, tzinfo=timezone.utc))
+    assert result["daylight_hours"] == daylight_hours
+    assert result["sun_is_up"] is sun_is_up
+    assert result["sunrise_display"] == result["sunset_display"] == "—"
+    assert {"sunrise", "sunset"}.isdisjoint(result["day_sky"]["events"])
+    assert (result["day_sky"]["sun"]["y"] < 50) is sun_is_up
+    assert result["day_sky"]["moon"]["path"]
 
 
 def test_missing_twilight_does_not_blank_available_reykjavik_astronomy() -> None:

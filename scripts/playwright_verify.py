@@ -1115,6 +1115,7 @@ def run_browser_check(base_url: str) -> None:
             verify_dashboard(page, base_url)
             verify_severe_weather(page)
             verify_current_forecast(context.new_page(), base_url)
+            verify_sunlight_tile(context.new_page(), base_url)
             verify_station_footer(context.new_page(), base_url)
             verify_station_connections(context.new_page(), base_url)
             language_checks = {
@@ -1260,6 +1261,47 @@ def verify_current_forecast(page: Page, base_url: str) -> None:
         expect(reading_icon).to_have_attribute("src", re.compile(rf"/{glyph}\.svg\?"))
         expect(reading_icon).to_have_attribute("title", f"Forecast · {condition}")
         expect(page.locator("#settingsDialog")).to_be_visible()
+    page.close()
+
+
+def verify_sunlight_tile(page: Page, base_url: str) -> None:
+    """Check the real sky paths at phone and desktop widths and on live refresh."""
+    page.route("https://embed.windy.com/**", lambda route: route.abort())
+    page.clock.install(time=datetime(2026, 10, 28, 12, 5, tzinfo=timezone.utc))
+    page.goto(base_url, wait_until="domcontentloaded")
+    card = page.locator(".daylight-card")
+    chart = card.locator("#daySky")
+    expect(chart).to_be_visible()
+    for body in ("sun", "moon"):
+        expect(chart.locator(f'[data-sky-path="{body}"]')).to_have_attribute("points", re.compile(r"^1\.5,"))
+    for width in (1440, 390, 320):
+        page.set_viewport_size({"width": width, "height": 1200})
+        page.wait_for_function("""() => Array.from(document.querySelectorAll('[data-sky-callouts]')).every(row => {
+            const bounds = row.getBoundingClientRect();
+            const labels = Array.from(row.children, label => label.getBoundingClientRect()).sort((a, b) => a.left - b.left);
+            return labels.every((label, index) => label.left >= bounds.left - 1 && label.right <= bounds.right + 1
+                && (index === 0 || labels[index - 1].right <= label.left + 1));
+        })""", polling=50)
+        assert card.locator('[data-sky-event="solar_noon"]').bounding_box()["y"] < chart.bounding_box()["y"]
+        assert chart.bounding_box()["y"] < card.locator('[data-sky-event="moonrise"]').bounding_box()["y"]
+        card.screenshot(path=RESULTS / f"sunlight-{width}.png")
+
+    def refresh_chart(route):
+        response = route.fetch()
+        moon = response.json()
+        moon["moonrise"], moon["moonrise_display"] = "—", "—"
+        moon["moonset"], moon["moonset_display"] = "22:18", "10:18 PM"
+        moon["day_sky"]["events"].pop("moonrise", None)
+        moon["day_sky"]["events"]["moonset"] = 91
+        moon["day_sky"]["moon"].update(x=42, y=61)
+        route.fulfill(response=response, json=moon)
+
+    page.route("**/api/astronomy", refresh_chart)
+    page.clock.fast_forward(301_000)
+    expect(card.locator('[data-sky-event="moonrise"] dd')).to_have_text("—")
+    expect(card.locator('[data-sky-event="moonset"] dd')).to_have_text("10:18 PM")
+    expect(chart.locator('[data-sky-tick="moonset"]')).to_have_attribute("x1", "91")
+    expect(chart.locator('[data-sky-position="moon"]')).to_have_attribute("style", re.compile("left: 42%; top: 61%"))
     page.close()
 
 

@@ -192,8 +192,39 @@
           <h2 class="tile-heading" id="sunlightHeading">{{ t('Sunlight - {date}', date=month_day) }}</h2>
           <p class="daylight-duration" id="daylightDuration">{{ moon.get('daylight_duration', '—') }}</p>
           <span class="sun-state" id="sunState">{{ t('Sun above horizon' if moon.get('sun_is_up', false) else 'Sun below horizon') }}</span>
-          <div class="daylight-orbit" aria-hidden="true"><span class="daylight-sun" id="daylightSun" data-daylight-progress="{{ moon.get('daylight_progress', 0) }}">☀</span></div>
-          <dl class="daylight-times"><div><dt>{{ t('Sunrise') }}</dt><dd id="mapSunriseTime">{{ locale.clock(moon.get('sunrise'), moon.get('sunrise_display', moon.get('sunrise', '—'))) }}</dd></div><div><dt>{{ t('Solar noon') }}</dt><dd id="solarNoonTime">{{ locale.clock(moon.get('solar_noon'), moon.get('solar_noon_display', moon.get('solar_noon', '—'))) }}</dd></div><div><dt>{{ t('Sunset') }}</dt><dd id="mapSunsetTime">{{ locale.clock(moon.get('sunset'), moon.get('sunset_display', moon.get('sunset', '—'))) }}</dd></div></dl>
+          {% set day_sky = moon.get('day_sky', {}) %}
+          {% set sky_events = day_sky.get('events', {}) %}
+          {% set solar_callouts = [('sunrise', 'Sunrise'), ('solar_noon', 'Solar noon'), ('sunset', 'Sunset')] %}
+          {% set lunar_callouts = [('moonrise', 'Moonrise'), ('moonset', 'Moonset')] %}
+          {% macro sky_callouts(events) %}
+            <dl class="daylight-times" data-sky-callouts>
+              {% for key, label in events %}
+                <div data-sky-event="{{ key }}" data-sky-x="{{ sky_events.get(key, '') }}">
+                  <dt>{{ t(label) }}</dt>
+                  <dd>{{ locale.clock(moon.get(key), moon.get(key ~ '_display', '—')) }}</dd>
+                </div>
+              {% endfor %}
+            </dl>
+          {% endmacro %}
+          {{ sky_callouts(solar_callouts) }}
+          <div class="day-sky" id="daySky" role="img" aria-label="{{ t('Sun') }} / {{ t('Moon') }}"{% if not day_sky %} hidden{% endif %}>
+            <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+              <line class="day-sky-horizon" x1="0" x2="100" y1="50" y2="50" />
+              {% for body in ['sun', 'moon'] %}
+                <polyline class="day-sky-{{ body }}" data-sky-path="{{ body }}" points="{{ day_sky.get(body, {}).get('path', '') }}" />
+              {% endfor %}
+              {% for group, events, y1, y2 in [('sun', solar_callouts, 0, 3), ('moon', lunar_callouts, 97, 100)] %}
+                {% for key, label in events %}
+                  <line class="day-sky-{{ group }}" data-sky-tick="{{ key }}" x1="{{ sky_events.get(key, -1) }}" x2="{{ sky_events.get(key, -1) }}" y1="{{ y1 }}" y2="{{ y2 }}" />
+                {% endfor %}
+              {% endfor %}
+            </svg>
+            {% for body in ['sun', 'moon'] %}
+              {% set position = day_sky.get(body) %}
+              <span class="day-sky-{{ body }}" data-sky-position="{{ body }}" style="left: {{ position.x if position else 0 }}%; top: {{ position.y if position else 0 }}%" aria-hidden="true"></span>
+            {% endfor %}
+          </div>
+          {{ sky_callouts(lunar_callouts) }}
           <section class="daylight-detail-section" aria-labelledby="nextSeasonHeading"><h3 id="nextSeasonHeading">{{ t('Next seasonal event') }}</h3><p class="next-season-note"><strong id="nextSeasonLabel">{{ t(moon.get('next_season_label', '—')) }}</strong><time id="nextSeasonDate" datetime="{{ moon.get('next_season_at', '') }}">{{ locale.date_label(moon.get('next_season_at', '')[:10], moon.get('next_season_date', '—'), 'yMMMd') }}</time></p></section>
           <section class="daylight-detail-section eclipse-section" aria-labelledby="nextEclipseHeading"><h3 id="nextEclipseHeading">{{ t('Next eclipse for your location') }}</h3><ul class="eclipse-list" id="nextEclipseList">{% for eclipse in moon.get('next_eclipses', []) %}<li><strong>{{ t(eclipse.kind) }}</strong><time datetime="{{ eclipse.at }}">{{ locale.date_label(eclipse.at[:10], eclipse.date, 'yMMMd') }}</time></li>{% else %}<li class="eclipse-empty">{{ t('No visible eclipses for the next 12 months' if moon.get('eclipse_calculation_available') else 'Eclipse calculations unavailable · rerun the Caelus installer') }}</li>{% endfor %}</ul></section>
         </article>

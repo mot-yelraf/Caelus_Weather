@@ -1549,14 +1549,67 @@ function displayClock(value, fallback) {
   });
   moonSurfaceImage.src = "/static/moon-surface.png?v=1";
 
-  function updateDaylightTrack(progressValue) {
-    const sunMarker = document.getElementById("daylightSun");
-    if (!sunMarker) return;
-    const progress = Math.max(0, Math.min(100, Number(progressValue) || 0));
-    const horizontalOffset = progress / 50 - 1;
-    sunMarker.style.setProperty("--daylight-progress", `${5 + progress * 0.9}%`);
-    sunMarker.style.setProperty("--sun-rise", String(Math.sqrt(1 - horizontalOffset ** 2)));
-    sunMarker.dataset.daylightProgress = String(progress);
+  const skyChart = document.getElementById("daySky");
+  const skyCalloutRows = document.querySelectorAll("[data-sky-callouts]");
+  const skyCallouts = document.querySelectorAll("[data-sky-event]");
+
+  function alignSkyCallouts() {
+    const gap = 6;
+    skyCalloutRows.forEach((row) => {
+      const callouts = Array.from(row.children);
+      callouts.forEach((item) => item.style.removeProperty("--sky-callout-offset"));
+      if (skyChart.hidden || callouts.some((item) => !item.dataset.skyX)) return;
+      const bounds = row.getBoundingClientRect();
+      const positions = callouts.map((item) => {
+        const label = item.getBoundingClientRect();
+        const target = Number(item.dataset.skyX) * bounds.width / 100;
+        return {item, label, target};
+      }).sort((a, b) => a.target - b.target);
+      const totalWidth = positions.reduce((sum, {label}) => sum + label.width, 0) + gap * (positions.length - 1);
+      if (totalWidth > bounds.width) return;
+
+      // Reserve space for the remaining labels while keeping each one near its tick.
+      let leftEdge = 0;
+      let remainingWidth = totalWidth;
+      positions.forEach(({item, label, target}) => {
+        const left = Math.max(leftEdge, Math.min(target - label.width / 2, bounds.width - remainingWidth));
+        item.style.setProperty("--sky-callout-offset", `${bounds.left + left - label.left}px`);
+        remainingWidth -= label.width + gap;
+        leftEdge = left + label.width + gap;
+      });
+    });
+  }
+
+  function updateDaySky(moon) {
+    const sky = moon.day_sky || {};
+    skyChart.hidden = !sky.sun || !sky.moon;
+    skyChart.querySelectorAll("[data-sky-path]").forEach((path) => {
+      path.setAttribute("points", sky[path.dataset.skyPath]?.path || "");
+    });
+    skyChart.querySelectorAll("[data-sky-position]").forEach((marker) => {
+      const position = sky[marker.dataset.skyPosition];
+      if (!position) return;
+      marker.style.left = `${position.x}%`;
+      marker.style.top = `${position.y}%`;
+    });
+    skyChart.querySelectorAll("[data-sky-tick]").forEach((tick) => {
+      const x = sky.events?.[tick.dataset.skyTick] ?? -1;
+      tick.setAttribute("x1", x);
+      tick.setAttribute("x2", x);
+    });
+    skyCallouts.forEach((item) => {
+      const key = item.dataset.skyEvent;
+      const value = moon[key];
+      item.querySelector("dd").textContent = displayClock(value, moon[`${key}_display`] || "—");
+      item.dataset.skyX = sky.events?.[key] ?? "";
+    });
+    alignSkyCallouts();
+  }
+
+  if (skyChart) {
+    alignSkyCallouts();
+    const skyResizeObserver = new ResizeObserver(alignSkyCallouts);
+    skyCalloutRows.forEach((row) => skyResizeObserver.observe(row));
   }
 
   function positionLunarEventMarker(markerId, eventAt, startAt, endAt) {
@@ -1624,15 +1677,6 @@ function displayClock(value, fallback) {
     });
   }
 
-  function formatSolarTime(value) {
-    const match = String(value || "").match(/^(\d{1,2}):(\d{2})$/);
-    if (!match) return "—";
-    const hour24 = Number(match[1]);
-    if (!Number.isFinite(hour24) || hour24 > 23) return "—";
-    const hour12 = (hour24 % 12) || 12;
-    return `${hour12}:${match[2]} ${hour24 < 12 ? "AM" : "PM"}`;
-  }
-
   const initialMoonDisk = document.getElementById("currentMoonDisk");
   if (initialMoonDisk) {
     renderLocalMoon({
@@ -1647,7 +1691,6 @@ function displayClock(value, fallback) {
   pairedPhaseCycle(initialPhaseCanvases.map(phaseFromCanvas)).forEach((phase, position) => {
     renderMoonDisk(initialPhaseCanvases[position], phase);
   });
-  updateDaylightTrack(document.getElementById("daylightSun")?.dataset.daylightProgress || 0);
 
   const windyFrame = document.querySelector("[data-windy-map]");
   const windyResetButton = document.querySelector("[data-reset-windy]");
@@ -2987,9 +3030,7 @@ function displayClock(value, fallback) {
           angle: displayNumber(moon.moon_altitude), below: moon.moon_altitude < 0 ? " " + t("(below horizon)") : "",
         });
       updateLunarEventTimeline(moon);
-      document.getElementById("mapSunriseTime").textContent = displayClock(moon.sunrise, moon.sunrise_display || formatSolarTime(moon.sunrise));
-      document.getElementById("mapSunsetTime").textContent = displayClock(moon.sunset, moon.sunset_display || formatSolarTime(moon.sunset));
-      document.getElementById("solarNoonTime").textContent = displayClock(moon.solar_noon, moon.solar_noon_display || formatSolarTime(moon.solar_noon));
+      updateDaySky(moon);
       document.getElementById("daylightDuration").textContent = moon.daylight_duration;
       document.getElementById("nextSeasonLabel").textContent = t(moon.next_season_label ?? "—");
       const nextSeasonDate = document.getElementById("nextSeasonDate");
@@ -3018,7 +3059,6 @@ function displayClock(value, fallback) {
         });
       }
       document.getElementById("sunState").textContent = moon.sun_is_up ? t("Sun above horizon") : t("Sun below horizon");
-      updateDaylightTrack(moon.daylight_progress);
       document.getElementById("lunarUpdated").textContent = t("Updated {time} UTC", {time: moon.updated_at.slice(11, 16)});
       renderSelectedLunarView();
     } catch (_error) {

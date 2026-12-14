@@ -930,6 +930,7 @@ def test_dashboard_tolerates_astronomy_payload_from_running_older_code(monkeypat
     assert 'data-bright-limb-angle="0"' in response.text
     assert 'data-phase-index="4" data-illumination="100"' in response.text
     assert 'id="daylightDuration">—</p>' in response.text
+    assert 'aria-label="Sun / Moon" hidden' in response.text
 
 
 def test_sunlight_card_layout_and_refresh_contract() -> None:
@@ -937,20 +938,11 @@ def test_sunlight_card_layout_and_refresh_contract() -> None:
     css = (root / "static" / "styles.css").read_text(encoding="utf-8")
     script = (root / "static" / "dashboard.js").read_text(encoding="utf-8")
 
-    assert "grid-template-columns: repeat(3, minmax(0, 1fr))" in css
     assert ".daylight-times dd { order: -1;" in css
     assert "--daylight-title-color: var(--accent);" in css
     assert "--daylight-data-color: var(--ink);" in css
     assert "--daylight-status-color: var(--warm);" in css
-    assert "border: 1px solid var(--daylight-track-color);" in css
-    assert "border-bottom: 1px solid var(--daylight-horizon-color);" in css
-    assert "--daylight-track-color: var(--surface-accent);" in css
-    assert "color: var(--daylight-sun-color);" in css
-    assert "--daylight-sun-color: #ffb000;" in css
-    assert "bottom: calc(var(--sun-rise, 0) * 5rem);" in css
-    assert "transform: translate(-50%, 50%);" in css
-    assert "Math.sqrt(1 - horizontalOffset ** 2)" in script
-    assert "function formatSolarTime(value)" in script
+    assert "updateDaySky(moon)" in script
     assert "northPoleDaylight" not in script
     assert "southPoleDaylight" not in script
     assert 'moon.next_season_label ?? "—"' in script
