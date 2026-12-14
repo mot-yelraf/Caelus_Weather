@@ -307,13 +307,17 @@ def test_dashboard_dates_use_the_station_day_at_utc_midnight(monkeypatch) -> Non
     app = make_app()
     app.state.settings.timezone = "America/Denver"
     instant = datetime(2026, 12, 12, 1, tzinfo=timezone.utc)
-    monkeypatch.setattr(routes_module, "astronomy_context", lambda _settings: moon_phase_context(instant))
+    monkeypatch.setattr(
+        routes_module, "astronomy_context",
+        lambda _settings: {**moon_phase_context(instant), "daylight_duration": "10h 00m"},
+    )
     client = TestClient(app)
 
     response = client.get("/")
     assert '<h2>Forecast for Friday, December 11 2026</h2>' in response.text
     assert 'id="currentReadingsHeading">Current Readings - December 11</h2>' in response.text
-    assert 'id="sunlightHeading">Sunlight - December 11</h2>' in response.text
+    assert 'id="sunlightHeading">Sun &amp; Moon - December 11</h2>' in response.text
+    assert 'id="daylightDuration">10h 00m of daylight</p>' in response.text
     assert '<time id="lunarDate" datetime="2026-12-11">December 11 2026</time>' in response.text
     assert "Personal weather station" not in response.text
     astronomy = client.get("/api/astronomy").json()
@@ -324,7 +328,8 @@ def test_dashboard_dates_use_the_station_day_at_utc_midnight(monkeypatch) -> Non
     headers = {"Accept-Language": "fr-CA"}
     localized = client.get("/", headers=headers)
     assert 'id="currentReadingsHeading">Relevés actuels - 11 décembre</h2>' in localized.text
-    assert 'id="sunlightHeading">Ensoleillement - 11 décembre</h2>' in localized.text
+    assert 'id="sunlightHeading">Soleil et Lune - 11 décembre</h2>' in localized.text
+    assert 'id="daylightDuration">10h 00m de lumière du jour</p>' in localized.text
     assert client.get("/api/astronomy", headers=headers).json()["calendar_month_day"] == "11 décembre"
 
 
@@ -458,7 +463,7 @@ def test_dashboard_includes_scene_themes_settings_modal_and_lunar_cycle() -> Non
     for phase in ("New moon", "First quarter", "Last quarter"):
         assert phase in response.text
     assert any(name in unescape(response.text) for name in FULL_MOON_NAMES.values())
-    for heading in ("Current Readings - ", "Forecast for", "Sunlight - ", "Weather in motion"):
+    for heading in ("Current Readings - ", "Forecast for", "Sun &amp; Moon - ", "Weather in motion"):
         assert heading in response.text
     conditions_position = response.text.index('class="conditions-row"')
     sensor_position = response.text.index('class="weather-history"')

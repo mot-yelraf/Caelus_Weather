@@ -116,7 +116,7 @@ def verify_dashboard(page: Page, base_url: str) -> None:
     )
     heading_size = page.locator("[data-today-forecast] h2").evaluate("el => getComputedStyle(el).fontSize")
     expect(page.locator("#currentReadingsHeading")).to_have_text(re.compile(r"^Current Readings - [A-Z][a-z]+ \d{1,2}$"))
-    expect(page.locator("#sunlightHeading")).to_have_text(re.compile(r"^Sunlight - [A-Z][a-z]+ \d{1,2}$"))
+    expect(page.locator("#sunlightHeading")).to_have_text(re.compile(r"^Sun & Moon - [A-Z][a-z]+ \d{1,2}$"))
     for selector in (
         "#currentReadingsHeading", "#sunlightHeading", ".map-heading h2",
         ".lunar-heading h2", "#lunarDate", ".weather-metric-card h3",
@@ -1289,6 +1289,8 @@ def verify_sunlight_tile(page: Page, base_url: str) -> None:
     def refresh_chart(route):
         response = route.fetch()
         moon = response.json()
+        moon["calendar_month_day"] = "October 29"
+        moon["daylight_duration"] = "10h 00m"
         moon["moonrise"], moon["moonrise_display"] = "—", "—"
         moon["moonset"], moon["moonset_display"] = "22:18", "10:18 PM"
         moon["day_sky"]["events"].pop("moonrise", None)
@@ -1298,6 +1300,8 @@ def verify_sunlight_tile(page: Page, base_url: str) -> None:
 
     page.route("**/api/astronomy", refresh_chart)
     page.clock.fast_forward(301_000)
+    expect(card.locator("#sunlightHeading")).to_have_text("Sun & Moon - October 29")
+    expect(card.locator("#daylightDuration")).to_have_text("10h 00m of daylight")
     expect(card.locator('[data-sky-event="moonrise"] dd')).to_have_text("—")
     expect(card.locator('[data-sky-event="moonset"] dd')).to_have_text("10:18 PM")
     expect(chart.locator('[data-sky-tick="moonset"]')).to_have_attribute("x1", "91")
