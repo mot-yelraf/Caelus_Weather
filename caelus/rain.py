@@ -67,7 +67,7 @@ def process_rain(observation: Observation, previous: dict[str, Any] | None) -> s
     """Never subtract counters from a different source, channel, policy or legacy row."""
     identity = counter_identity(observation.source_id, observation.rain)
     if previous and previous.get("rain_counter_id") == identity:
-        if observation.rain.kind == "rolling":
+        if observation.rain.kind in {"rolling", "cumulative"}:
             current, prior = (
                 observation.rain_counter,
                 previous.get("rain_counter_value"),
@@ -85,6 +85,8 @@ def process_rain(observation: Observation, previous: dict[str, Any] | None) -> s
                         modulus = observation.rain.modulus
                         delta = current - float(prior)
                         if delta < 0:
+                            if modulus is None:
+                                return identity  # a cumulative counter restarted
                             delta = (
                                 current + modulus - float(prior)
                                 if prior >= modulus * 0.75 and current <= modulus * 0.25

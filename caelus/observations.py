@@ -86,7 +86,7 @@ def utc_time(value: datetime) -> datetime:
 class RainPolicy:
     """Describe a counter's scope; rain_total always retains its daily meaning."""
 
-    kind: Literal["daily", "lifetime", "rolling", "interval", "none"] = "none"
+    kind: Literal["daily", "lifetime", "rolling", "cumulative", "interval", "none"] = "none"
     channel_id: str = "primary"
     timezone: str = "UTC"
     reset_hour: int = 0
@@ -95,7 +95,7 @@ class RainPolicy:
     def __post_init__(self) -> None:
         from zoneinfo import ZoneInfo
 
-        if self.kind not in {"daily", "lifetime", "rolling", "interval", "none"}:
+        if self.kind not in {"daily", "lifetime", "rolling", "cumulative", "interval", "none"}:
             raise ValueError("Unsupported rain policy")
         if not self.channel_id or not 0 <= self.reset_hour <= 23:
             raise ValueError("Invalid rain channel or reset hour")

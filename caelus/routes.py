@@ -254,9 +254,12 @@ def register_routes(app: FastAPI) -> None:
                     locale.translate(format_observation_time(latest.get("timestamp"), settings.timezone)),
                     settings.timezone,
                 ),
-                "windy_iframe_url": build_windy_iframe_url(
-                    settings.windy_iframe_url, settings.latitude, settings.longitude
-                ),
+                "windy_layer_urls": [
+                    build_windy_iframe_url(
+                        settings.windy_iframe_url, settings.latitude, settings.longitude, overlay=overlay
+                    )
+                    for overlay in ("radar", "satellite", "wind", "rain", "temp")
+                ],
                 "csrf_token": app.state.csrf_token,
                 "moon": moon,
                 "dashboard_date": dashboard_time.date(),
@@ -686,6 +689,9 @@ def register_routes(app: FastAPI) -> None:
                 await asyncio.to_thread(save_settings_changes, settings,
                                         {enabled_field: enabled, "davis_port": port, "davis_baud_rate": baud, interval_field: interval},
                                         app.state.station_lock)
+            elif key == "uwn":
+                url = AppSettings._validate_value("uwn_url", payload.get("base_url", settings.uwn_url))
+                await asyncio.to_thread(runtime.adapter.configure, url, enabled, interval, app.state.station_lock)
             else:
                 model_field = f"{prefix}_model"
                 model = AppSettings._validate_value(model_field, payload.get("model", getattr(settings, model_field)))
@@ -705,7 +711,7 @@ def register_routes(app: FastAPI) -> None:
         runtime.poller.reset_schedule()
         initial_reading = await asyncio.to_thread(runtime.poller.poll_once) if enabled else None
         return JSONResponse({"ok": True, "enabled": enabled, "poll_interval_seconds": interval,
-                             "initial_reading_stored": initial_reading is not None})
+                             "initial_reading_stored": initial_reading is not None, "name": runtime.name})
 
     @app.get("/api/station/capabilities")
     async def station_capabilities(request: Request) -> Dict[str, Any]:

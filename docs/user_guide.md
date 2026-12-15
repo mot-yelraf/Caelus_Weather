@@ -2,7 +2,7 @@
 
 # Caelus User Guide
 
-Caelus is a local weather dashboard and history service for Ecowitt LAN gateways, AcuRite PC Connect USB consoles, Oregon Scientific WMR100-family USB consoles, and Davis Vantage Vue consoles with local dataloggers. It combines current station readings, forecasts, 24-hour metric cards, longer-range graphs, a regional Windy radar map, and observer-local Sun and Moon information in one browser view.
+Caelus is a local weather dashboard and history service for Ecowitt and Universal Weather Node LAN stations, AcuRite PC Connect USB consoles, Oregon Scientific WMR100-family USB consoles, and Davis Vantage Vue consoles with local dataloggers. It combines current station readings, forecasts, 24-hour metric cards, longer-range graphs, a rotating Windy weather map, and observer-local Sun and Moon information in one browser view.
 
 This guide is for day-to-day users. You do not need to understand Python, FastAPI, or SQLite to operate Caelus.
 
@@ -23,7 +23,7 @@ The top of the dashboard shows the station name, the time of the last stored obs
 
 ## Station selection
 
-The station selector lists **Ecowitt**, **AcuRite**, **Oregon Scientific**, and **Davis Vantage Vue**. Enable a station in **Settings → Station** to select it. Each station has separate current readings, graphs, and exports. If you disable the station you are viewing, its saved readings stay visible until you choose another station.
+The station selector lists **Ecowitt**, **Universal Weather Node**, **AcuRite**, **Oregon Scientific**, and **Davis Vantage Vue**. Enable a station in **Settings → Station** to select it. After setup, Universal Weather Node appears as **UWN-xxxxxx**, using the last six characters of the UUID saved by Caelus. Each station has separate current readings, graphs, and exports. If you disable the station you are viewing, its saved readings stay visible until you choose another station.
 Connections may run simultaneously. Location, forecast, appearance, and
 retention settings are shared. Each browser tab keeps its station in the URL.
 
@@ -360,13 +360,13 @@ The **Sunlight** card uses the saved coordinates and timezone to plot the Sun an
 
 If eclipse calculations are unavailable, rerun the Caelus installer so the packaged astronomy data is installed in the Caelus runtime.
 
-### Regional Radar
+### Weather in Motion
 
-The Windy map is centered on the saved station coordinates and starts with its interaction guard enabled so normal page scrolling is not captured accidentally.
+The Windy map is centered on the saved station coordinates. Starting with radar, it advances every 13 seconds through satellite, wind, rain and lightning, and temperature before returning to radar.
 
-1. Select **Click to interact with map** before panning, zooming, or opening a Windy forecast.
-2. Move the pointer away from the map or press Escape to restore the scroll guard.
-3. Select **Reload** above the map to return to the station-centered view and close any open Windy forecast panel.
+1. Select **Click to interact with map** to pause the rotation while you pan, zoom, or open a Windy forecast. The map starts locked so you can scroll the dashboard normally.
+2. Move the pointer away from the map to restore the scroll guard and resume the rotation.
+3. Select **Reload** above the map to recenter the current layer on the station and close any open Windy forecast panel.
 
 Windy is a separate cross-origin service. Caelus cannot directly operate the controls inside its forecast panel.
 

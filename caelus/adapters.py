@@ -126,4 +126,7 @@ def create_weather_adapter(settings: AppSettings, *, kind: str | None = None) ->
     if selected == "davis_vue":
         from caelus.davis import DavisVueAdapter
         return DavisVueAdapter(settings)
+    if selected == "uwn":
+        from caelus.uwn import UniversalWeatherNode
+        return UniversalWeatherNode(settings)
     raise ValueError(f"Unsupported weather adapter: {selected}")

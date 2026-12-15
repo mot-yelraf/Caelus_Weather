@@ -1,11 +1,13 @@
 """Keep simultaneous stations, settings and browser selections independent."""
 
 import asyncio
+import json
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import requests
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from fastapi.templating import Jinja2Templates
@@ -88,7 +90,9 @@ def test_simultaneous_sources_keep_current_readings_exports_and_graphs_separate(
     )
     assert client.get("/api/readings/current?station=missing").status_code == 404
     assert client.get("/api/station/status?station=missing").status_code == 404
-    assert len(client.get("/api/stations").json()["stations"]) == 4
+    assert {item["key"] for item in client.get("/api/stations").json()["stations"]} == {
+        "ecowitt", "acurite_usb", "wmr100_usb", "davis_vue", "uwn"
+    }
 
 
 def test_dashboard_selection_is_explicit_and_exports_stay_in_selected_station(app):
@@ -119,11 +123,137 @@ def test_dashboard_picker_disables_only_stations_disabled_in_settings(app):
     assert '<option value="acurite_usb" selected>AcuRite</option>' in html
     assert '<option value="wmr100_usb">Oregon Scientific</option>' in html
     assert '<option value="davis_vue" disabled>Davis Vantage Vue</option>' in html
+    assert '<option value="uwn" disabled>Universal Weather Node</option>' in html
 
     app.state.settings.acurite_enabled = False
     html = client.get("/?station=acurite_usb").text
     assert '<option value="acurite_usb" selected disabled>AcuRite</option>' in html
     assert 'data-reading-field="temperature">68.0' in html
+
+
+def test_uwn_setup_and_polling_follow_public_api_v1(app, monkeypatch):
+    from caelus import uwn
+
+    client = TestClient(app)
+    runtime = app.state.stations["uwn"]
+    clock = [100.0]
+    monkeypatch.setattr(uwn, "monotonic", lambda: clock[0])
+    origin = "http://weathernode-a1b2c3.local"
+    info = {
+        "apiVersion": 1,
+        "device": {"hostname": "weathernode-a1b2c3", "uptimeSec": 1000},
+        "firmware": {"version": "4.1.6"},
+        "hardware": {"board": "V4", "pcbRev": 0},
+        "measurement": {"cycleSec": 60, "timeZone": "MST7MDT,M3.2.0,M11.1.0"},
+        "units": {"temp": "C", "wind": "m/s", "pressure": "hPa", "rain": "mm", "rainRate": "mm/h"},
+    }
+    data = {
+        "apiVersion": 1, "status": {"board": "V4"}, "nextCycleInSec": 25,
+        "temp": 10, "tempUnit": "C", "humidityPct": 58, "windSpeed": 0,
+        "windDirDeg": 360, "windGust": 7.2, "windUnit": "km/h",
+        "pressureAbs": 850, "pressureQnh": 1012, "pressureUnit": "hPa",
+        "rain": 0.254, "rainSinceStart": 25.4, "rainToday": 12.7,
+        "rainRate": 0, "rainUnit": "mm", "lightLux": 830, "uvIndex": 0,
+        "sources": {"rain": "radio:2400001C"}, "radioBatteryLow": False,
+        "rfSensors": [{"model": "WS69", "temp": 50}],
+    }
+    calls = []
+
+    def get(url, *, timeout, allow_redirects):
+        assert timeout == (3, 5) and allow_redirects is False
+        calls.append(url)
+        response = requests.Response()
+        response.status_code = 200
+        response._content = json.dumps(info if url == origin + "/api/info" else data).encode()
+        return response
+
+    monkeypatch.setattr(runtime.adapter, "session", SimpleNamespace(get=get))
+    path = "/api/stations/uwn/settings"
+    payload = {"enabled": True, "base_url": origin + "/", "poll_interval_seconds": 60}
+    assert client.post(path, json=payload).status_code == 403
+    payload["csrf_token"] = "test-token"
+    assert client.post(path, json=payload | {"base_url": origin + "/api/info"}).status_code == 422
+    assert calls == []
+    response = client.post(path, json=payload)
+    assert response.status_code == 200 and response.json()["initial_reading_stored"]
+    stored = AppSettings.load()
+    name = "UWN-" + stored.uwn_uuid[-6:].upper()
+    assert stored.uwn_enabled and stored.uwn_url == origin
+    assert response.json()["name"] == name
+    assert calls == [origin + "/api/info", origin + "/api/data"]
+    assert runtime.data_logger.db_path.name == "uwn.db"
+    latest = runtime.data_logger.get_latest()
+    assert latest["temperature"] == 50
+    assert latest["pressure"] == pytest.approx(29.884, abs=0.01)
+    assert latest["wind_speed"] == latest["wind_dir"] == latest["uv"] == 0
+    assert latest["wind_gust"] == pytest.approx(4.474, abs=0.001)
+    assert latest["rain_total"] == pytest.approx(0.5)
+    assert latest["rain_increment"] is None
+    assert client.get("/api/station/status?station=uwn").json()["station_id"] == name
+    assert client.get("/export?format=json&station=uwn").json()[0]["temperature"] == 50
+    assert client.get("/export?format=json&station=ecowitt").json()[0]["temperature"] == 90
+    assert f'<option value="uwn" selected>{name}</option>' in client.get("/?station=uwn").text
+
+    assert runtime.poller.poll_once() is None
+    assert len(calls) == 2
+    clock[0] += 60
+    data.update(rainSinceStart=25.908, rainToday=13.208, temp=50, tempUnit="F")
+    assert runtime.poller.poll_once()["rain_increment"] == 0.02
+    clock[0] += 60
+    data.update(rainSinceStart=0.254)
+    assert runtime.poller.poll_once().get("rain_increment") is None
+    clock[0] += 60
+    data.update(rainSinceStart=12.7, sources={"rain": "radio:2400002D"})
+    assert runtime.poller.poll_once().get("rain_increment") is None
+
+    assert client.post(path, json=payload | {"enabled": False}).status_code == 200
+    assert AppSettings.load().uwn_uuid == stored.uwn_uuid
+    assert runtime.poller.poll_once() is None
+    info["apiVersion"] = 2
+    assert client.post(path, json=payload).status_code == 422
+    assert not AppSettings.load().uwn_enabled
+    assert runtime.data_logger.get_latest()["temperature"] == 50
+
+
+def test_uwn_reports_failed_requests_and_recovers_without_marking_missing_values_fresh(app, monkeypatch):
+    from caelus import uwn
+
+    runtime = app.state.stations["uwn"]
+    settings = app.state.settings
+    settings.uwn_enabled = True
+    settings.uwn_url = "http://192.0.2.42"
+    settings.uwn_uuid = "abcdef01-2345-4678-9abc-def123456789"
+    clock = [100.0]
+    monkeypatch.setattr(uwn, "monotonic", lambda: clock[0])
+    attempts = []
+
+    def get(url, **kwargs):
+        attempts.append(url)
+        raise requests.ConnectionError("LAN unreachable")
+
+    monkeypatch.setattr(runtime.adapter, "session", SimpleNamespace(get=get))
+    assert runtime.poller.poll_once() is None
+    assert runtime.adapter.status()["last_error"]
+    assert runtime.poller.poll_once() is None and len(attempts) == 1
+    clock[0] += 60
+    responses = iter([
+        {
+            "apiVersion": 1, "device": {"hostname": "garden"}, "firmware": {"version": "4.1.6"},
+            "hardware": {"board": "V4"}, "measurement": {"cycleSec": 30}, "units": {"temp": "F"},
+        },
+        {
+            "apiVersion": 1, "status": {"board": "V4"}, "nextCycleInSec": 15,
+            "rfSensors": [{"temp": 80, "ageSec": 600, "stale": ["temp"]}], "cpuTemp": 140,
+        },
+        {"apiVersion": 1, "status": {"board": "V4"}, "nextCycleInSec": 15, "temp": 45},
+    ])
+    monkeypatch.setattr(runtime.adapter, "_get", lambda *_: next(responses))
+    assert runtime.poller.poll_once() is None
+    status = runtime.adapter.status()
+    assert status["connected"] and not status["observation_fresh"] and not status["last_error"]
+    assert runtime.data_logger.get_latest() is None
+    clock[0] += 60
+    assert runtime.poller.poll_once()["temperature"] == 45
 
 
 def test_each_station_connection_saves_its_own_fields_atomically(app):
@@ -187,6 +317,7 @@ def test_each_station_connection_saves_its_own_fields_atomically(app):
 def test_station_lifecycles_are_independent(app):
     async def exercise():
         runtimes = list(app.state.stations.values())
+        acurite = app.state.stations["acurite_usb"]
         # Use fake transport for Ecowitt status as well as measurements.
         app.state.settings.gateway_enabled = False
         for runtime in runtimes:
@@ -196,12 +327,12 @@ def test_station_lifecycles_are_independent(app):
                 assert (
                     runtime.poller.task is not None and not runtime.poller.task.done()
                 )
-            assert runtimes[1].adapter.task is not None
+            assert acurite.adapter.task is not None
         finally:
             for runtime in reversed(runtimes):
                 await asyncio.wait_for(stop_station(runtime), timeout=1)
         assert all(runtime.poller.task.done() for runtime in runtimes)
-        assert runtimes[1].adapter.task.done()
+        assert acurite.adapter.task.done()
 
     asyncio.run(exercise())
 

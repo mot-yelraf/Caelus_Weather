@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from caelus.settings import AppSettings
 
 logger = logging.getLogger(__name__)
-STATION_KEYS = {"ecowitt", "acurite_usb", "wmr100_usb", "davis_vue"}
+STATION_KEYS = {"ecowitt", "acurite_usb", "wmr100_usb", "davis_vue", "uwn"}
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 SOLAR_EVENTS = {"sunrise": sunrise, "sunset": sunset}
 METRICS = {spec.key: spec for spec in metric_display_options()}

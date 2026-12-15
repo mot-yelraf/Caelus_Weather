@@ -6,6 +6,7 @@ from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any, ClassVar
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 logger = logging.getLogger(__name__)
@@ -57,11 +58,18 @@ def validate_windy_iframe_url(value: str) -> str:
     return value.strip()
 
 
-def build_windy_iframe_url(value: str, latitude: float, longitude: float) -> str:
-    """Center the supported Windy embed and enable its station marker."""
+def build_windy_iframe_url(
+    value: str, latitude: float, longitude: float, *, overlay: str = "radar"
+) -> str:
+    """Select a Windy layer, center it on the station, and show its marker."""
     validated = validate_windy_iframe_url(value)
     parsed = urlsplit(validated)
     query = dict(parse_qsl(parsed.query, keep_blank_values=True))
+    product = query.get("product")
+    if overlay in {"radar", "satellite"}:
+        product = overlay
+    elif not product or product in {"radar", "satellite"}:
+        product = "ecmwf"
     coordinate = {"lat": f"{latitude:.4f}", "lon": f"{longitude:.4f}"}
     query.update(
         coordinate,
@@ -70,7 +78,8 @@ def build_windy_iframe_url(value: str, latitude: float, longitude: float) -> str
         marker="true",
         location="coordinates",
         type="map",
-        overlay="radar",
+        overlay=overlay,
+        product=product,
     )
     return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urlencode(query), ""))
 
@@ -92,6 +101,10 @@ class AppSettings:
     davis_port: str = ""
     davis_baud_rate: int = 19200
     davis_poll_interval_seconds: int = 60
+    uwn_enabled: bool = False
+    uwn_url: str = ""
+    uwn_uuid: str = ""
+    uwn_poll_interval_seconds: int = 60
     gateway_enabled: bool = False
     gateway_url: str = "http://192.168.1.100"
     gateway_id: str = ""
@@ -207,11 +220,19 @@ class AppSettings:
                 raise ValueError("invalid USB serial number")
             return value.strip()
         if name == "weather_adapter":
-            if value not in {"ecowitt", "acurite_usb", "wmr100_usb", "davis_vue"}:
+            from caelus.announcements import STATION_KEYS
+            if value not in STATION_KEYS:
                 raise ValueError("unsupported weather adapter")
             return value
         if name == "gateway_url":
             return validate_gateway_url(str(value))
+        if name == "uwn_url":
+            from caelus.uwn import validate_uwn_url
+            return validate_uwn_url(value)
+        if name == "uwn_uuid":
+            if not isinstance(value, str):
+                raise TypeError("UWN UUID must be text")
+            return str(UUID(value)) if value else ""
         if name == "windy_iframe_url":
             return validate_windy_iframe_url(str(value))
         if name == "archive_sftp_url":
@@ -314,10 +335,10 @@ class AppSettings:
             if value not in ALLOWED_FORECAST_PROVIDERS:
                 raise ValueError("unsupported weather forecast provider")
             return value
-        if name in {"poll_interval_seconds", "retention_days", "gateway_rain_reset_hour", "acurite_poll_interval_seconds", "wmr100_poll_interval_seconds", "davis_poll_interval_seconds"}:
+        if name in {"poll_interval_seconds", "retention_days", "gateway_rain_reset_hour", "acurite_poll_interval_seconds", "wmr100_poll_interval_seconds", "davis_poll_interval_seconds", "uwn_poll_interval_seconds"}:
             if isinstance(value, bool) or not isinstance(value, int):
                 raise TypeError("must be an integer")
-            if name in {"poll_interval_seconds", "acurite_poll_interval_seconds", "wmr100_poll_interval_seconds", "davis_poll_interval_seconds"}:
+            if name.endswith("poll_interval_seconds"):
                 return min(max(60, value), 3600)
             if name == "gateway_rain_reset_hour":
                 return min(max(0, value), 23)
@@ -338,7 +359,7 @@ class AppSettings:
             if not -limit <= numeric <= limit:
                 raise ValueError(f"must be between {-limit} and {limit}")
             return numeric
-        if name in {"use_ip_location", "gateway_enabled", "acurite_enabled", "wmr100_enabled", "davis_enabled", "auto_archive", "archive_sftp_enabled"}:
+        if name in {"use_ip_location", "gateway_enabled", "acurite_enabled", "wmr100_enabled", "davis_enabled", "uwn_enabled", "auto_archive", "archive_sftp_enabled"}:
             if not isinstance(value, bool):
                 raise TypeError("must be a boolean")
             return value
