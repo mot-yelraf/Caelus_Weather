@@ -51,6 +51,81 @@ def wait_for_server(process: subprocess.Popen[bytes], base_url: str) -> None:
     raise RuntimeError(f"Browser-test server failed to start; see {RESULTS / 'server.log'}")
 
 
+def verify_background_preview(page: Page, base_url: str) -> None:
+    """Exercise background preview, cancellation, persistence, and mobile layout."""
+    page.route("https://embed.windy.com/**", lambda route: route.abort())
+    page.goto(base_url)
+    trigger = page.get_by_role("button", name="Preview dashboard backgrounds")
+    preview = page.get_by_role("dialog", name="Preview dashboard backgrounds")
+    dashboard = page.locator("main.dashboard-shell")
+    choice = preview.get_by_label("Dashboard background")
+    save = preview.get_by_role("button", name="Save background")
+    back = preview.get_by_role("button", name="Return to dashboard")
+    body = page.locator("body")
+    scene = page.locator(".world-scene")
+
+    trigger.click()
+    expect(preview).to_be_visible()
+    expect(dashboard).to_be_hidden()
+    expect(choice).to_have_value("garden")
+    choice.select_option("river")
+    expect(scene).to_have_css("background-image", re.compile(r"/river\.webp"))
+    back.click()
+    expect(dashboard).to_be_visible()
+    expect(trigger).to_be_focused()
+    expect(body).to_have_attribute("data-theme-selection", "garden")
+
+    trigger.click()
+    choice.select_option("island")
+    choice.press("Escape")
+    expect(dashboard).to_be_visible()
+    expect(body).to_have_attribute("data-theme-selection", "garden")
+
+    page.set_viewport_size({"width": 320, "height": 720})
+    trigger.click()
+    bounds = preview.bounding_box()
+    assert bounds and bounds["x"] >= 0 and bounds["x"] + bounds["width"] <= 320
+    assert bounds["y"] + bounds["height"] >= 700
+    choice.select_option("desert")
+    page.route("**/settings", lambda route: route.fulfill(status=422, json={"detail": "Could not save the background."}))
+    save.click()
+    expect(preview.get_by_role("status")).to_have_text("Could not save the background.")
+    expect(choice).to_have_value("desert")
+    page.unroute("**/settings")
+    save.click()
+    expect(dashboard).to_be_visible()
+    expect(body).to_have_attribute("data-theme-selection", "desert")
+    page.reload()
+    expect(body).to_have_attribute("data-theme-selection", "desert")
+    page.get_by_role("button", name="Open settings").click()
+    expect(page.locator('input[name="theme"][value="desert"]')).to_be_checked()
+    page.get_by_role("button", name="Close Settings").click()
+
+    token = {"csrf_token": "playwright-test-token"}
+    created = page.request.post(f"{base_url}/api/themes", multipart={
+        **token, "name": "Test collection", "image_names": "Forest", "palettes": "pale_sage",
+        "images": {"name": "forest.webp", "mimeType": "image/webp",
+                   "buffer": (ROOT / "static/backgrounds/river.webp").read_bytes()},
+    })
+    assert created.ok
+    theme = created.json()["theme"]
+    image = theme["images"][0]
+    page.reload()
+    trigger.click()
+    choice.select_option(label="Test collection · Forest")
+    expect(scene).to_have_css("background-image", re.compile(re.escape(image["asset_url"])))
+    save.click()
+    expect(dashboard).to_be_visible()
+    page.reload()
+    expect(body).to_have_attribute("data-theme-selection", image["selection"])
+    trigger.click()
+    choice.select_option("garden")
+    save.click()
+    expect(body).to_have_attribute("data-theme-selection", "garden")
+    expect(dashboard).to_be_visible()
+    assert page.request.delete(f"{base_url}/api/themes/{theme['id']}", form=token).ok
+
+
 def verify_dashboard(page: Page, base_url: str) -> None:
     """Exercise core UI interactions and collect browser/runtime failures."""
     console_errors: list[str] = []
@@ -1171,6 +1246,8 @@ def run_browser_check(base_url: str) -> None:
         try:
             with browser.new_context(viewport={"width": 1440, "height": 1200}) as windy_context:
                 verify_windy_layers(windy_context.new_page(), base_url)
+            with browser.new_page(viewport={"width": 1440, "height": 1200}) as background_page:
+                verify_background_preview(background_page, base_url)
             verify_dashboard(page, base_url)
             verify_severe_weather(page)
             verify_current_forecast(context.new_page(), base_url)
