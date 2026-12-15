@@ -57,11 +57,18 @@ def validate_windy_iframe_url(value: str) -> str:
     return value.strip()
 
 
-def build_windy_iframe_url(value: str, latitude: float, longitude: float) -> str:
-    """Center the supported Windy embed and enable its station marker."""
+def build_windy_iframe_url(
+    value: str, latitude: float, longitude: float, *, overlay: str = "radar"
+) -> str:
+    """Select a Windy layer, center it on the station, and show its marker."""
     validated = validate_windy_iframe_url(value)
     parsed = urlsplit(validated)
     query = dict(parse_qsl(parsed.query, keep_blank_values=True))
+    product = query.get("product")
+    if overlay in {"radar", "satellite"}:
+        product = overlay
+    elif not product or product in {"radar", "satellite"}:
+        product = "ecmwf"
     coordinate = {"lat": f"{latitude:.4f}", "lon": f"{longitude:.4f}"}
     query.update(
         coordinate,
@@ -70,7 +77,8 @@ def build_windy_iframe_url(value: str, latitude: float, longitude: float) -> str
         marker="true",
         location="coordinates",
         type="map",
-        overlay="radar",
+        overlay=overlay,
+        product=product,
     )
     return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urlencode(query), ""))
 
