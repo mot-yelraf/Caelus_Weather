@@ -1022,7 +1022,11 @@ def test_settings_label_and_metric_expansion_contract() -> None:
     html = response.text
 
     assert "System Settings" not in html
-    assert 'aria-label="Open settings" title="Settings"><span aria-hidden="true">⚙</span></button>' in html
+    settings_button = re.search(r'<button\b[^>]*\bdata-open-settings\b[^>]*>.*?</button>', html, re.S)
+    assert settings_button is not None
+    assert 'aria-label="Open settings"' in settings_button[0]
+    assert 'title="Settings"' in settings_button[0]
+    assert re.search(r'<svg\b[^>]*\baria-hidden="true"', settings_button[0])
     assert 'data-toggle-weather-metrics aria-expanded="false" aria-controls="weatherMetricGrid"' in html
     assert 'class="visually-hidden" data-sensor-online-label' in html
     controls = ("data-toggle-weather-metrics", "data-sensor-online-status", 'id="weatherHistoryTitle"', "data-open-metric-arrangement")

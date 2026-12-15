@@ -276,6 +276,17 @@ def verify_dashboard(page: Page, base_url: str) -> None:
                     && parseFloat(oval.width) < el.clientWidth
                     && parseFloat(oval.height) < parseFloat(oval.width);
             }""")
+        assert actions.locator("[data-open-settings]").evaluate("""button => {
+            const icon = button.querySelector("svg");
+            const shape = icon.getBBox();
+            const mark = new DOMPoint(shape.x + shape.width / 2, shape.y + shape.height / 2)
+                .matrixTransform(icon.getScreenCTM());
+            const bounds = button.getBoundingClientRect();
+            const oval = getComputedStyle(button, "::before");
+            const x = bounds.left + (bounds.width + parseFloat(oval.left) - parseFloat(oval.right)) / 2;
+            const y = bounds.top + (bounds.height + parseFloat(oval.top) - parseFloat(oval.bottom)) / 2;
+            return Math.abs(mark.x - x) < 0.5 && Math.abs(mark.y - y) < 0.5;
+        }""")
         page.mouse.move(0, 0)
         header.screenshot(path=RESULTS / f"header-{width}.png")
     page.set_viewport_size({"width": 1440, "height": 1200})
@@ -1037,7 +1048,9 @@ def verify_station_connections(page: Page, base_url: str) -> None:
     davis.locator('[data-station-save="davis_vue"]').click()
     expect(page.locator("[data-settings-status]")).to_contain_text("Davis Vantage Vue saved")
     sources = page.request.get(f"{base_url}/api/stations").json()["stations"]
-    assert all(item["status"]["enabled"] for item in sources)
+    assert {item["key"] for item in sources if item["status"]["enabled"]} == {
+        "ecowitt", "acurite_usb", "wmr100_usb", "davis_vue",
+    }
     for width in (1440, 390, 320):
         page.set_viewport_size({"width": width, "height": 1000})
         for card in (acurite, oregon, davis):

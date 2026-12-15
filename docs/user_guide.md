@@ -2,7 +2,7 @@
 
 # Caelus User Guide
 
-Caelus is a local weather dashboard and history service for Ecowitt LAN gateways, AcuRite PC Connect USB consoles, Oregon Scientific WMR100-family USB consoles, and Davis Vantage Vue consoles with local dataloggers. It combines current station readings, forecasts, 24-hour metric cards, longer-range graphs, a rotating Windy weather map, and observer-local Sun and Moon information in one browser view.
+Caelus is a local weather dashboard and history service for Ecowitt and Universal Weather Node LAN stations, AcuRite PC Connect USB consoles, Oregon Scientific WMR100-family USB consoles, and Davis Vantage Vue consoles with local dataloggers. It combines current station readings, forecasts, 24-hour metric cards, longer-range graphs, a rotating Windy weather map, and observer-local Sun and Moon information in one browser view.
 
 This guide is for day-to-day users. You do not need to understand Python, FastAPI, or SQLite to operate Caelus.
 
@@ -23,7 +23,7 @@ The top of the dashboard shows the station name, the time of the last stored obs
 
 ## Station selection
 
-The station selector lists **Ecowitt**, **AcuRite**, **Oregon Scientific**, and **Davis Vantage Vue**. Enable a station in **Settings → Station** to select it. Each station has separate current readings, graphs, and exports. If you disable the station you are viewing, its saved readings stay visible until you choose another station.
+The station selector lists **Ecowitt**, **Universal Weather Node**, **AcuRite**, **Oregon Scientific**, and **Davis Vantage Vue**. Enable a station in **Settings → Station** to select it. After setup, Universal Weather Node appears as **UWN-xxxxxx**, using the last six characters of the UUID saved by Caelus. Each station has separate current readings, graphs, and exports. If you disable the station you are viewing, its saved readings stay visible until you choose another station.
 Connections may run simultaneously. Location, forecast, appearance, and
 retention settings are shared. Each browser tab keeps its station in the URL.
 

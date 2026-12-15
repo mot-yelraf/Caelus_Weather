@@ -100,12 +100,20 @@ its supported metric fields, including fields unavailable on some hardware.
 Unsupported soil probes and extra temperature channels are not advertised as
 parsed measurements.
 
-Each observation still represents one primary station. Ecowitt, AcuRite, Oregon Scientific WMR100-family consoles, and Davis Vue run
+Each observation still represents one primary station. Ecowitt, Universal Weather Node, AcuRite, Oregon Scientific WMR100-family consoles, and Davis Vue run
 concurrently through separate `StationRuntime` adapters, loggers, and pollers in
 `caelus/stations.py`. The original Ecowitt database is preserved; AcuRite uses a
-separate database, Oregon Scientific uses `wmr100.db`, and Davis Vue uses `davis.db`. Routes select a runtime through an explicit station query
+separate database, Oregon Scientific uses `wmr100.db`, Davis Vue uses `davis.db`,
+and Universal Weather Node uses `uwn.db`. Routes select a runtime through an explicit station query
 parameter, keeping browser tabs and exports independent. An optional adapter
 sampler has its own start/stop lifecycle; it must not block status requests.
+
+Universal Weather Node exposes its configured station values via HTTP API v1.
+The adapter uses the supplied units and skips repeat reads before the next
+measurement cycle. UWN supplies calendar rain totals in its configured time
+zone. Caelus calculates interval rain from successive `rainSinceStart` values
+for the same acquisition source and channel and starts a new baseline when
+the counter drops.
 
 Additional independent measurement channels within a station still require an
 additive companion measurements table and explicit primary-channel selection.

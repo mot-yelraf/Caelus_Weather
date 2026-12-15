@@ -17,6 +17,7 @@ from caelus.station import EcowittStationSetup
 from caelus.stations import StationRuntime, StationSettings
 from caelus.settings import AppSettings
 from caelus.theme_manager import ThemeManager
+from caelus.uwn import UniversalWeatherNode
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -174,6 +175,10 @@ app.state.stations = {
         ("davis_vue", "Davis Vantage Vue", BrowserTestLogger(64.2), BrowserTestPoller(app.state.settings, "davis_vue")),
     )
 }
+app.state.stations["uwn"] = StationRuntime(
+    "uwn", "Universal Weather Node", UniversalWeatherNode(app.state.settings),
+    BrowserTestLogger(), BrowserTestPoller(app.state.settings, "uwn"),
+)
 app.state.weather_adapter = app.state.stations["ecowitt"].adapter
 app.state.station_setup = EcowittStationSetup(app.state.settings, BrowserTestGateway(), app.state.station_lock)
 app.state.forecast_service = BrowserTestForecast()

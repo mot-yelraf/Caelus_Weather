@@ -50,7 +50,15 @@
         </div>
       </div>
       <div class="header-actions">
-        <button class="settings-trigger" type="button" data-open-settings aria-label="{{ t('Open settings') }}" title="{{ t('Settings') }}"><span aria-hidden="true">⚙</span></button>
+        <button class="settings-trigger" type="button" data-open-settings aria-label="{{ t('Open settings') }}" title="{{ t('Settings') }}">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path fill-rule="evenodd" d="M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16Zm0 5a3 3 0 1 1 0 6 3 3 0 0 1 0-6Z"/>
+            <path d="M10.5 2h3v4h-3zm0 16h3v4h-3z" />
+            <path d="M10.5 2h3v4h-3zm0 16h3v4h-3z" transform="rotate(45 12 12)" />
+            <path d="M10.5 2h3v4h-3zm0 16h3v4h-3z" transform="rotate(90 12 12)" />
+            <path d="M10.5 2h3v4h-3zm0 16h3v4h-3z" transform="rotate(135 12 12)" />
+          </svg>
+        </button>
         <button class="graph-trigger" type="button" data-open-graph aria-label="{{ t('Open graph') }}" title="{{ t('Graph') }}"><img src="/static/icons/dashboard-graph.svg" alt="" width="22" height="22" /></button>
         <button type="button" class="station-announcement-trigger" data-play-announcements aria-label="{{ t('Play announcements') }}" title="{{ t('Play announcements') }}"{% if settings.announcement_voice == 'none' or not (settings.announcements | selectattr('enabled') | first) %} disabled{% endif %}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10v4a2 2 0 0 0 2 2h5l8 4V4l-8 4H5a2 2 0 0 0-2 2Zm7-2v8m-5 0 1.4 5h3L8 16m13-6a3 3 0 0 1 0 4"/></svg>
@@ -366,6 +374,19 @@
                   </div>
                 </div>
                 <div class="ecowitt-actions"><button type="button" class="button-secondary" data-ecowitt-discover>{{ t('Find Sensors') }}</button><button type="button" class="button-primary" data-ecowitt-save>{{ t('Save Gateway') }}</button></div>
+                </div>
+              </details>
+              <details class="station-connection" data-station-card="uwn" aria-labelledby="uwnConnectionTitle">
+                <summary id="uwnConnectionTitle"><span><strong>{{ t('Universal Weather Node') }}</strong><small data-uwn-name>{% if settings.uwn_uuid %}UWN-{{ settings.uwn_uuid[-6:] | upper }}{% else %}{{ t('Local HTTP API') }}{% endif %}</small></span><span class="connection-status" data-source-status="uwn" role="status">{{ t('Checking connection…') }}</span></summary>
+                <div class="station-connection-content">
+                  <div class="ecowitt-fields">
+                    <div class="ecowitt-url-row">
+                      <label class="field"><span>{{ t('Node base URL') }}</span><input type="url" name="uwn_url" value="{{ settings.uwn_url }}" placeholder="http://weathernode-a1b2c3.local" /></label>
+                      <label class="station-enable"><input type="checkbox" name="uwn_enabled" {% if settings.uwn_enabled %}checked{% endif %} /><span>{{ t('Enabled') }}</span></label>
+                    </div>
+                    <label class="field"><span>{{ t('History interval') }}</span><div class="input-unit"><input type="number" name="uwn_poll_interval_seconds" min="60" max="3600" value="{{ settings.uwn_poll_interval_seconds }}" required /><em>{{ t('seconds') }}</em></div></label>
+                  </div>
+                  <div class="pane-actions"><button type="button" data-station-save="uwn">{{ t('Save Universal Weather Node') }}</button></div>
                 </div>
               </details>
               <details class="station-connection" data-station-card="acurite_usb" aria-labelledby="acuriteConnectionTitle">

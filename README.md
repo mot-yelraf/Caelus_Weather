@@ -2,7 +2,7 @@
   <img src="docs/screenshots/caelus-brand.png" alt="Caelus · Living Weather" width="400">
 </p>
 
-Caelus is a Python-based weather dashboard for Ecowitt LAN gateways/sensors and AcuRite PC Connect, Oregon Scientific WMR100-family, or Davis Vantage Vue with weather station and USB consoles connected locally to the same Raspberry Pi, Linux PC, Mac, or Windows PC running Caelus. Mulitiple stations can run simultaneously with separate histories.
+Caelus is a Python-based weather dashboard for Ecowitt and Universal Weather Node LAN stations and locally connected AcuRite PC Connect, Oregon Scientific WMR100-family, and Davis Vantage Vue consoles. Caelus runs on Raspberry Pi, Linux, macOS, and Windows. Multiple stations can run simultaneously with separate histories.
 
 
 For illustrated setup and operating instructions, see the
@@ -11,7 +11,7 @@ For illustrated setup and operating instructions, see the
 ## Features
 
 - FastAPI backend with server-rendered templates
-- Separate Ecowitt, AcuRite, Oregon Scientific, and Davis Vue station connections, dashboard selection, history,
+- Separate Ecowitt, Universal Weather Node, AcuRite, Oregon Scientific, and Davis Vue station connections, dashboard selection, history,
   graphs, and exports; all can collect at the same time
 - AcuRite PC Connect live USB reports on Raspberry Pi/Linux, macOS,
   and Windows, with USB libraries included in the standard install, platform-specific
@@ -535,6 +535,20 @@ collector configuration, and radio diagnostics without modifying the console.
 Coverage is fixture-based; physical console/logger/platform validation remains
 outstanding. See the [Davis Vue setup guide](docs/davis_vue.md), including the
 USB logger's required virtual-serial mode.
+
+**Universal Weather Node** is a LAN alternative to an Ecowitt gateway. In
+**Settings > Station > Universal Weather Node**, enter the node's base URL
+(for example, `http://weathernode-a1b2c3.local` or its LAN IP with `http://`),
+set the history interval, enable acquisition, and save. The node's web API must
+be enabled. For an HTTPS-only node, enter its HTTPS URL and ensure the Caelus
+host trusts the node's certificate.
+
+Caelus checks UWN's public `/api/info` and polls the primary readings from
+`/api/data`. Choose the station's weather sources in UWN. Caelus saves a UUID
+for the connection and shows it as `UWN-xxxxxx` using the last six characters.
+UWN history is separate, for example at `/home/pi/Caelus/data/uwn.db` on a
+Raspberry Pi installation. Disabling acquisition preserves the ID and history.
+See the [Universal Weather Node HTTP API guide](https://github.com/franzenhof/universal-weather-node/blob/main/docs/api.md).
 
 For adding station families, see the [weather adapter guide](docs/weather_adapters.md).
 

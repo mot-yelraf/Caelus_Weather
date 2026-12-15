@@ -68,7 +68,7 @@
               <legend>{{ t('Current readings') }}</legend>
               {% for station in announcement_stations %}
                 <details class="announcement-station" data-announcement-station="{{ station.key }}"{% if not station.receiving %} hidden{% endif %}>
-                  <summary>{{ t(station.name) }} <span data-selected-metrics></span></summary>
+                  <summary><span data-announcement-station-name>{{ t(station.name) }}</span> <span data-selected-metrics></span></summary>
                   <div class="announcement-options" data-rule-station="{{ station.key }}">
                     {% for metric in station.metrics %}
                       <label class="announcement-check"><input type="checkbox" data-rule-metric="{{ metric.key }}"><span>{{ t(metric.label) }}</span></label>

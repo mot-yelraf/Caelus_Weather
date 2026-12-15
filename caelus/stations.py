@@ -20,6 +20,8 @@ class StationSettings:
     def poll_interval_seconds(self) -> int:
         if self.key == "davis_vue":
             return self.settings.davis_poll_interval_seconds
+        if self.key == "uwn":
+            return self.settings.uwn_poll_interval_seconds
         if self.key in {"acurite_usb", "wmr100_usb"}:
             return getattr(self.settings, f"{self.key.removesuffix('_usb')}_poll_interval_seconds")
         return self.settings.poll_interval_seconds
@@ -33,18 +35,26 @@ class StationRuntime:
     """One source's adapter, logger, and persistence poller; no cross-source merging."""
 
     key: str
-    name: str
+    label: str
     adapter: Any
     data_logger: DataLogger
     poller: GatewayPoller
 
+    @property
+    def name(self) -> str:
+        """Return the configured node's station ID or the station family's label."""
+        if self.key == "uwn" and self.adapter is not None:
+            return self.adapter.station_id or self.label
+        return self.label
+
 
 def build_stations(app, data_dir) -> dict[str, StationRuntime]:
-    """Preserve the original Ecowitt database and allocate independent USB station histories."""
+    """Preserve the original Ecowitt database and allocate independent station histories."""
     settings = app.state.settings
     stations = {}
     for key, name, logger in (
         ("ecowitt", "Ecowitt", app.state.data_logger),
+        ("uwn", "Universal Weather Node", DataLogger(str(data_dir / "uwn.db"))),
         (
             "acurite_usb",
             "AcuRite",
