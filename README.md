@@ -44,8 +44,9 @@ For illustrated setup and operating instructions, see the
   recorded station readings and follow the selected °F/°C display units.
 - Immersive current-conditions dashboard with wind, rain, atmosphere, indoor
   metrics, and a Windy iframe map
-- Full-width Windy map that defaults to radar and remains interaction-locked
-  until deliberately activated, so page scrolling is not captured accidentally.
+- The Weather in Motion tile cycles through Windy radar, satellite, wind,
+  rain and lightning, and temperature every 13 seconds. Click the map to
+  interact and pause the cycle. It resumes when the map locks again.
   Configure its embed URL under **Settings → Appearance → Map**.
 - Responsive 24-hour cards for the active station, with local three-hour graph
   ticks and complete-window minimum, average, and maximum stats. The green or

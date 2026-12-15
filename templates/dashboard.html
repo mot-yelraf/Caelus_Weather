@@ -238,7 +238,7 @@
             <div class="map-tools"><button type="button" data-reset-windy>{{ t('Reload') }}</button><span>Windy</span></div>
           </div>
           <div class="windy-map-interaction" data-windy-interaction>
-            <iframe data-windy-map src="{{ windy_iframe_url }}" title="{{ t('Regional Windy radar map') }}" loading="lazy" sandbox="allow-scripts allow-same-origin" referrerpolicy="no-referrer" tabindex="-1"></iframe>
+            <iframe data-windy-map src="{{ windy_layer_urls[0] }}" data-windy-layers='{{ windy_layer_urls | tojson }}' title="Windy · {{ t('Weather in motion') }}" loading="lazy" sandbox="allow-scripts allow-same-origin" referrerpolicy="no-referrer" tabindex="-1"></iframe>
             <button class="windy-map-guard" type="button" data-windy-guard aria-label="{{ t('Activate the Windy weather map') }}"><span>{{ t('Click to interact with map') }}</span></button>
           </div>
         </article>

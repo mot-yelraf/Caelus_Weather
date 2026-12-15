@@ -1697,9 +1697,22 @@ function displayClock(value, fallback) {
   const windyInteraction = document.querySelector("[data-windy-interaction]");
   const windyGuard = document.querySelector("[data-windy-guard]");
   if (windyFrame && windyInteraction && windyGuard) {
+    const layerUrls = JSON.parse(windyFrame.dataset.windyLayers);
+    let layerIndex = 0;
+    let rotationTimer;
+    const scheduleWindyRotation = () => {
+      window.clearInterval(rotationTimer);
+      if (windyInteraction.classList.contains("is-active")) return;
+      rotationTimer = window.setInterval(() => {
+        layerIndex = (layerIndex + 1) % layerUrls.length;
+        windyFrame.src = layerUrls[layerIndex];
+      }, 13_000);
+    };
     const setWindyActive = (active) => {
+      if (windyInteraction.classList.contains("is-active") === active) return;
       windyInteraction.classList.toggle("is-active", active);
       windyFrame.setAttribute("tabindex", active ? "0" : "-1");
+      scheduleWindyRotation();
     };
     windyGuard.addEventListener("click", () => {
       setWindyActive(true);
@@ -1712,19 +1725,17 @@ function displayClock(value, fallback) {
         windyGuard.focus();
       }
     });
-  }
-  if (windyFrame && windyResetButton) {
-    windyResetButton.addEventListener("click", () => {
-      const mapUrl = windyFrame.getAttribute("src");
-      if (!mapUrl) return;
+    windyResetButton?.addEventListener("click", () => {
       windyResetButton.disabled = true;
       windyResetButton.textContent = t("Resetting…");
       windyFrame.addEventListener("load", () => {
         windyResetButton.disabled = false;
         windyResetButton.textContent = t("Reload");
       }, {once: true});
-      windyFrame.setAttribute("src", mapUrl);
+      windyFrame.src = layerUrls[layerIndex];
+      scheduleWindyRotation();
     });
+    scheduleWindyRotation();
   }
 
   function metricDate(value) {

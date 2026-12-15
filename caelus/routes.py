@@ -254,9 +254,12 @@ def register_routes(app: FastAPI) -> None:
                     locale.translate(format_observation_time(latest.get("timestamp"), settings.timezone)),
                     settings.timezone,
                 ),
-                "windy_iframe_url": build_windy_iframe_url(
-                    settings.windy_iframe_url, settings.latitude, settings.longitude
-                ),
+                "windy_layer_urls": [
+                    build_windy_iframe_url(
+                        settings.windy_iframe_url, settings.latitude, settings.longitude, overlay=overlay
+                    )
+                    for overlay in ("radar", "satellite", "wind", "rain", "temp")
+                ],
                 "csrf_token": app.state.csrf_token,
                 "moon": moon,
                 "dashboard_date": dashboard_time.date(),

@@ -13,6 +13,7 @@ import urllib.request
 import wave
 from io import BytesIO
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 try:
     from playwright.sync_api import Page, expect, sync_playwright
@@ -747,7 +748,7 @@ def verify_metric_finishes(page: Page, base_url: str) -> None:
     expect(map_field).to_be_hidden()
     map_section.locator('summary').press('Enter')
     expect(map_field).to_be_visible()
-    old_map = page.locator('[data-windy-map]').get_attribute('src')
+    old_map_layers = page.locator('[data-windy-map]').get_attribute('data-windy-layers')
     map_url = 'https://embed.windy.com/embed2.html?zoom=9'
     map_field.fill(map_url)
     page.locator('[data-settings-pane="data"]').click()
@@ -803,7 +804,7 @@ def verify_metric_finishes(page: Page, base_url: str) -> None:
     expect(auto_archive).to_be_checked()
     expect(archive_destination).to_have_value('sftp')
     expect(destination).to_have_value('sftp://backup@server.example/weekly')
-    expect(page.locator('[data-windy-map]')).to_have_attribute('src', old_map)
+    expect(page.locator('[data-windy-map]')).to_have_attribute('data-windy-layers', old_map_layers)
     page.locator('[data-settings-pane="appearance"]').click()
     expect(map_field).to_have_value(map_url)
     page.locator('[data-save-pane="appearance"]').click()
@@ -1104,6 +1105,49 @@ def verify_station_connections(page: Page, base_url: str) -> None:
     page.close()
 
 
+def verify_windy_layers(page: Page, base_url: str) -> None:
+    """Verify Windy layer timing, ordering, and interaction with a stub iframe."""
+    page.route("https://embed.windy.com/**", lambda route: route.fulfill(
+        content_type="text/html", body="<title>Windy fixture</title>"
+    ))
+    start = datetime(2026, 10, 28, 12, 5, tzinfo=timezone.utc)
+    page.clock.install(time=start)
+    page.clock.pause_at(start + timedelta(seconds=1))
+    page.goto(base_url, wait_until="domcontentloaded")
+    frame = page.locator("[data-windy-map]")
+
+    def layer_query():
+        return parse_qs(urlsplit(frame.get_attribute("src")).query)
+
+    initial = layer_query()
+    assert initial["overlay"] == initial["product"] == ["radar"]
+    page.clock.fast_forward(12_999)
+    assert layer_query() == initial
+    page.clock.fast_forward(1)
+    satellite = layer_query()
+    assert satellite == {**initial, "overlay": ["satellite"], "product": ["satellite"]}
+
+    page.locator("[data-windy-guard]").dispatch_event("click")
+    page.clock.fast_forward(26_000)
+    assert layer_query() == satellite
+    page.locator("[data-windy-interaction]").dispatch_event("mouseleave")
+    page.clock.fast_forward(12_999)
+    assert layer_query() == satellite
+    page.clock.fast_forward(1)
+    wind = layer_query()
+    assert wind == {**initial, "overlay": ["wind"], "product": ["ecmwf"]}
+
+    frame.evaluate("node => node.scrollIntoView()")
+    reload_button = page.locator("[data-reset-windy]")
+    with page.expect_request(frame.get_attribute("src")):
+        reload_button.dispatch_event("click")
+    expect(reload_button).to_have_text("Reload")
+    assert layer_query() == wind
+    for overlay, product in (("rain", "ecmwf"), ("temp", "ecmwf"), ("radar", "radar")):
+        page.clock.fast_forward(13_000)
+        assert layer_query() == {**initial, "overlay": [overlay], "product": [product]}
+
+
 def run_browser_check(base_url: str) -> None:
     """Launch Chromium and retain diagnostics for failed checks."""
     with sync_playwright() as playwright:
@@ -1112,6 +1156,8 @@ def run_browser_check(base_url: str) -> None:
         context.tracing.start(screenshots=True, snapshots=True, sources=True)
         page = context.new_page()
         try:
+            with browser.new_context(viewport={"width": 1440, "height": 1200}) as windy_context:
+                verify_windy_layers(windy_context.new_page(), base_url)
             verify_dashboard(page, base_url)
             verify_severe_weather(page)
             verify_current_forecast(context.new_page(), base_url)

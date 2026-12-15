@@ -1,4 +1,5 @@
 import json
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -98,6 +99,26 @@ def test_windy_url_is_centered_and_marked_at_station_coordinates() -> None:
     assert "detailLon=-108.2803" in url
     assert "marker=true" in url
     assert "overlay=radar" in url
+
+
+@pytest.mark.parametrize(("overlay", "configured_product", "product"), [
+    ("radar", "gfs", "radar"),
+    ("satellite", "gfs", "satellite"),
+    ("wind", "gfs", "gfs"),
+    ("rain", "radar", "ecmwf"),
+    ("temp", "", "ecmwf"),
+])
+def test_windy_url_selects_the_product_for_its_overlay(overlay, configured_product, product) -> None:
+    url = build_windy_iframe_url(
+        f"https://embed.windy.com/embed2.html?product={configured_product}",
+        32.77,
+        -108.28,
+        overlay=overlay,
+    )
+
+    query = parse_qs(urlsplit(url).query)
+    assert query["overlay"] == [overlay]
+    assert query["product"] == [product]
 
 
 def test_legacy_themes_migrate_to_scene_themes() -> None:
