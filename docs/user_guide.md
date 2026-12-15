@@ -1,4 +1,4 @@
-![Caelus dashboard showing the station status dot, expand control, and tile arrangement shortcut above the first row of sensor metrics](screenshots/dashboard-overview.png)
+![Caelus dashboard showing the settings, graph, announcement, and background icons in the header and the first row of sensor metrics](screenshots/dashboard-overview.png)
 
 # Caelus User Guide
 
@@ -6,7 +6,7 @@ Caelus is a local weather dashboard and history service for Ecowitt and Universa
 
 This guide is for day-to-day users. You do not need to understand Python, FastAPI, or SQLite to operate Caelus.
 
-The dashboard overview screenshot was refreshed on December 14, 2026, using a simulated Ecowitt station and the existing Windy map image. The full-dashboard screenshot was captured on October 19, 2026. Other dashboard screenshots were updated on September 30, 2026. The desktop and mobile Settings screenshots were refreshed on December 8, 2026. The Ecowitt, AcuRite, Oregon Scientific, and Davis connection detail screenshots were updated on November 19, 2026. Enter your own coordinates and gateway address during setup. Your location, readings, gateway model, forecast, lunar view, and available metrics will differ.
+The dashboard overview screenshot was refreshed on December 15, 2026, using a simulated Ecowitt station and the existing Windy map image. The full-dashboard screenshot was captured on October 19, 2026. Other dashboard screenshots were updated on September 30, 2026. The desktop and mobile Settings screenshots were refreshed on December 8, 2026. The Ecowitt, AcuRite, Oregon Scientific, and Davis connection detail screenshots were updated on November 19, 2026. Enter your own coordinates and gateway address during setup. Your location, readings, gateway model, forecast, lunar view, and available metrics will differ.
 
 ## Open Caelus
 
@@ -326,6 +326,8 @@ In **Weekly Archive Destination**, choose **Local only**, **Synced folder**, or 
 ## Dashboard Overview
 
 On a wide screen, the first row contains **Current readings**, **Today’s forecast**, and **Sunlight**. The next row places the **Windy** map on the left and **Lunar Calendar** on the right in equal-width tiles. Together they span the same width as the four-column **24-hour sensor metrics** rows below. Narrow screens stack the tiles vertically.
+
+Select the picture icon in the dashboard header to hide the weather tiles and preview a built-in scene or saved custom image from the dropdown at the bottom. Select **Save background** to apply the scene and return to the dashboard. Select **Return to dashboard** or press Escape to restore your saved scene.
 
 Exports are available under **Settings > Data > Download Data**.
 

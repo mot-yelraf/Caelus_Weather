@@ -330,20 +330,22 @@ def register_routes(app: FastAPI) -> None:
         if not secrets.compare_digest(csrf_token, app.state.csrf_token):
             raise HTTPException(status_code=403, detail="invalid CSRF token")
         manager = theme_manager()
-        selected_theme = app.state.settings.theme
-        selected_collection = None
-        if is_custom_theme_selection(selected_theme):
-            selected_collection = selected_theme.split(":")[1]
+        settings = app.state.settings
+
+        def delete_and_update_selection() -> str | None:
+            with getattr(app.state, "station_lock", None) or nullcontext():
+                if not manager.delete_theme(theme_id):
+                    raise HTTPException(status_code=404, detail="Custom theme was not found.")
+                if is_custom_theme_selection(settings.theme) and settings.theme.split(":")[1] == theme_id:
+                    save_settings_changes(settings, {"theme": "garden"})
+                    return "garden"
+                return None
+
         try:
-            deleted = await asyncio.to_thread(manager.delete_theme, theme_id)
+            fallback = await asyncio.to_thread(delete_and_update_selection)
         except ThemeValidationError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        if not deleted:
-            raise HTTPException(status_code=404, detail="Custom theme was not found.")
-        if selected_collection == theme_id:
-            app.state.settings.theme = "garden"
-            await asyncio.to_thread(app.state.settings.save)
-        return JSONResponse({"ok": True, "fallback": "garden" if selected_collection == theme_id else None})
+        return JSONResponse({"ok": True, "fallback": fallback})
 
     @app.get("/healthz")
     async def healthz(request: Request) -> Response:
@@ -395,7 +397,8 @@ def register_routes(app: FastAPI) -> None:
     ) -> Response:
         if not secrets.compare_digest(csrf_token, app.state.csrf_token):
             raise HTTPException(status_code=403, detail="invalid CSRF token")
-        allowed_panes = {"all", "station", "location", "forecast", "appearance", "data", "data-map"}
+        theme_panes = {"all", "appearance", "theme"}
+        allowed_panes = theme_panes | {"station", "location", "forecast", "data", "data-map"}
         if settings_pane not in allowed_panes:
             raise HTTPException(status_code=422, detail="unknown settings pane")
 
@@ -403,7 +406,12 @@ def register_routes(app: FastAPI) -> None:
         candidate = replace(settings)
         metric_order_updates = {}
         station_metric_updates = {}
+        requested_theme = None
         try:
+            if settings_pane == "theme" and not theme:
+                raise ValueError("Choose a dashboard background.")
+            if settings_pane in theme_panes and theme:
+                requested_theme = normalize_theme(theme)
             if settings_pane in {"all", "station"}:
                 candidate.gateway_url = validate_gateway_url(gateway_url or candidate.gateway_url)
                 candidate.poll_interval_seconds = min(
@@ -461,12 +469,6 @@ def register_routes(app: FastAPI) -> None:
                     candidate.announcement_locale = resolve_display_locale(
                         candidate.language_mode, request.headers.get("accept-language", ""),
                     ).region
-                requested_theme = normalize_theme(theme or candidate.theme)
-                candidate.theme = (
-                    theme_manager().normalize_selection(requested_theme)
-                    if is_custom_theme_selection(requested_theme)
-                    else requested_theme
-                )
                 candidate.unit_system = AppSettings._validate_value(
                     "unit_system", unit_system or candidate.unit_system
                 )
@@ -532,13 +534,26 @@ def register_routes(app: FastAPI) -> None:
                    if getattr(settings, item.name) != getattr(candidate, item.name)}
         def persist_changes():
             with getattr(app.state, "station_lock", None) or nullcontext():
+                if settings_pane in theme_panes:
+                    selection = requested_theme or normalize_theme(settings.theme)
+                    next_theme = (
+                        theme_manager().normalize_selection(selection)
+                        if is_custom_theme_selection(selection) else selection
+                    )
+                    if settings_pane == "theme" and next_theme != selection:
+                        raise ValueError("This background is no longer available.")
+                    if next_theme != settings.theme:
+                        changes["theme"] = next_theme
                 if metric_order_updates:
                     changes["metric_tile_order"] = settings.metric_tile_order | metric_order_updates
                 if station_metric_updates:
                     changes["station_metric_display"] = settings.updated_metric_display(station_metric_updates)
                 save_settings_changes(settings, changes)
 
-        await asyncio.to_thread(persist_changes)
+        try:
+            await asyncio.to_thread(persist_changes)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         scheduler = getattr(app.state, "announcement_scheduler", None)
         if scheduler is not None and changes.keys() & {
             "announcements", "announcement_voice", "timezone", "latitude", "longitude",

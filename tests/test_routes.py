@@ -1207,6 +1207,27 @@ def test_appearance_pane_saves_without_other_settings_fields(tmp_path, monkeypat
     assert AppSettings.load().metric_display_styles["temperature"] == "gauge"
 
 
+def test_background_save_only_updates_theme(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(AppSettings, "settings_path", tmp_path / "settings.json")
+    app = make_app()
+    app.state.settings.pressure_unit = "hpa"
+    client = TestClient(app)
+    data = {"settings_pane": "theme", "theme": "river", "unit_system": "metric", "retention_days": "35"}
+
+    assert client.post("/settings", data=data).status_code == 403
+    data["csrf_token"] = "test-token"
+    saved = client.post("/settings", data=data)
+    assert saved.json() == {"ok": True, "pane": "theme"}
+    settings = AppSettings.load()
+    assert settings.theme == "river"
+    assert settings.unit_system == AppSettings().unit_system
+    assert settings.retention_days == AppSettings().retention_days
+    assert app.state.settings.pressure_unit == "hpa"
+
+    assert client.post("/settings", data={**data, "theme": "unknown"}).status_code == 422
+    assert AppSettings.load().theme == "river"
+
+
 def test_custom_theme_routes_create_list_delete_and_require_csrf(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(AppSettings, "settings_path", tmp_path / "settings.json")
     app = make_app()
@@ -1241,11 +1262,15 @@ def test_custom_theme_routes_create_list_delete_and_require_csrf(tmp_path, monke
     assert payload["styles"][selection].startswith("--scene-image:")
     assert client.get("/api/themes").json()["themes"][0]["name"] == "My Garden"
 
-    app.state.settings.theme = selection
+    selection_data = {"settings_pane": "theme", "theme": selection, "csrf_token": "test-token"}
+    assert client.post("/settings", data=selection_data).status_code == 200
+    assert AppSettings.load().theme == selection
     deleted = client.request("DELETE", f"/api/themes/{payload['theme']['id']}", data={"csrf_token": "test-token"})
     assert deleted.status_code == 200
     assert deleted.json()["fallback"] == "garden"
     assert app.state.settings.theme == "garden"
+    assert client.post("/settings", data=selection_data).status_code == 422
+    assert AppSettings.load().theme == "garden"
 
 
 def test_settings_rejects_non_http_gateway_with_csrf_token() -> None:

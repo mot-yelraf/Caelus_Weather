@@ -100,8 +100,12 @@ For illustrated setup and operating instructions, see the
 
 The full-screen history graph shows horizontal grid lines for a single metric
 and omits them for multiple metrics. Every station-local day boundary has a vertical line and a date tick in `ddmmm`
-format (for example, `09Sep`), including across daylight-saving changes. The
-header has glyph-only Graph and Settings buttons to the left and right of the title.
+format (for example, `09Sep`), including across daylight-saving changes.
+
+Select the picture icon in the dashboard header to see the background without
+the weather tiles. Use the bottom toolbar to preview a built-in scene or a
+saved custom image. **Save background** applies the selection and returns to
+the dashboard. **Return to dashboard** restores the previously saved scene.
 
 Tap or click the Caelus icon or title to reload the dashboard and pick up settings
 changed on another device. This also works in an installed Home Screen web app.

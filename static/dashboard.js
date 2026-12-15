@@ -29,6 +29,8 @@ function displayClock(value, fallback) {
   const form = document.getElementById("settingsForm");
   if (!dialog || !form) return;
 
+  const backgroundDialog = document.getElementById("backgroundDialog");
+  const backgroundTrigger = document.querySelector("[data-open-background]");
   const body = document.body;
   const stationKey = body.dataset.stationKey || "";
   function stationUrl(path, key = stationKey) {
@@ -136,7 +138,7 @@ function displayClock(value, fallback) {
   let activeMutationRequests = 0;
 
   function dashboardEditingIsActive() {
-    return Boolean(dialog.open || customThemeDialog?.open || activeMutationRequests);
+    return Boolean(dialog.open || backgroundDialog.open || customThemeDialog?.open || activeMutationRequests);
   }
 
   async function mutationFetch(...args) {
@@ -390,6 +392,77 @@ function displayClock(value, fallback) {
     if (input) applyTheme(input.value, input.dataset.themeStyle || "");
   }
 
+  const backgroundChoice = document.getElementById("backgroundChoice");
+  const backgroundSave = backgroundDialog.querySelector("[data-save-background]");
+  const backgroundReturn = backgroundDialog.querySelector("[data-close-background]");
+  const backgroundStatus = backgroundDialog.querySelector("[data-background-status]");
+
+  backgroundTrigger.addEventListener("click", () => {
+    backgroundChoice.replaceChildren(...themeInputs().map((input) => {
+      const title = input.labels[0].querySelector("strong").textContent;
+      const collection = input.closest(".custom-theme-collection")?.querySelector("header strong").textContent;
+      return new Option(collection ? `${collection} · ${title}` : title, input.value);
+    }));
+    backgroundChoice.value = originalTheme;
+    if (backgroundChoice.selectedIndex < 0) backgroundChoice.selectedIndex = 0;
+    backgroundSave.disabled = backgroundChoice.value === originalTheme;
+    backgroundStatus.textContent = "";
+    backgroundDialog.showModal();
+    applyThemeInput(themeInputs().find((input) => input.value === backgroundChoice.value));
+  });
+
+  backgroundChoice.addEventListener("change", () => {
+    applyThemeInput(themeInputs().find((input) => input.value === backgroundChoice.value));
+    backgroundSave.disabled = backgroundChoice.value === originalTheme;
+    backgroundStatus.textContent = "";
+  });
+
+  function closeBackgroundPreview() {
+    applyThemeInput(themeInputs().find((input) => input.value === originalTheme));
+    backgroundDialog.close();
+    backgroundTrigger.focus({preventScroll: true});
+    resumeDeferredForecastRefresh();
+  }
+
+  backgroundReturn.addEventListener("click", closeBackgroundPreview);
+  backgroundDialog.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    if (!backgroundReturn.disabled) closeBackgroundPreview();
+  });
+
+  backgroundSave.addEventListener("click", async () => {
+    const selected = themeInputs().find((input) => input.value === backgroundChoice.value);
+    if (!selected) return;
+    const label = backgroundSave.textContent;
+    backgroundSave.disabled = backgroundChoice.disabled = backgroundReturn.disabled = true;
+    backgroundSave.textContent = t("Saving…");
+    backgroundStatus.textContent = "";
+    try {
+      const response = await mutationFetch(form.action, {
+        method: "POST",
+        body: new URLSearchParams({
+          csrf_token: form.elements.csrf_token.value,
+          settings_pane: "theme",
+          theme: selected.value,
+        }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.ok) {
+        throw new Error(t(typeof result.detail === "string" ? result.detail : "Could not save the background."));
+      }
+      originalTheme = selected.value;
+      selected.checked = true;
+      closeBackgroundPreview();
+    } catch (error) {
+      backgroundStatus.textContent = error.message;
+    } finally {
+      backgroundSave.textContent = label;
+      backgroundSave.disabled = backgroundChoice.value === originalTheme;
+      backgroundChoice.disabled = backgroundReturn.disabled = false;
+      if (backgroundDialog.open) backgroundSave.focus();
+    }
+  });
+
   function activatePane(name, focusTab) {
     tabs.forEach((tab) => {
       const active = tab.dataset.settingsPane === name;
@@ -406,7 +479,6 @@ function displayClock(value, fallback) {
   }
 
   function openSettings() {
-    originalTheme = themeInputs().find((input) => input.checked)?.value || "garden";
     dialog.showModal();
     body.classList.add("modal-open");
     activatePane(tabs[0].dataset.settingsPane, true);
@@ -419,7 +491,9 @@ function displayClock(value, fallback) {
       syncMetricDisplayInput();
       renderMetricDisplayControls();
       showMetricDisplayFields(visibleMetricKeys);
-      applyThemeInput(themeInputs().find((input) => input.value === originalTheme));
+      const savedTheme = themeInputs().find((input) => input.value === originalTheme);
+      if (savedTheme) savedTheme.checked = true;
+      applyThemeInput(savedTheme);
     }
     dialog.close();
     body.classList.remove("modal-open");
@@ -719,6 +793,7 @@ function displayClock(value, fallback) {
       const response = await mutationFetch(`/api/themes/${encodeURIComponent(themeId)}`, {method: "DELETE", body: payload});
       const result = await response.json().catch(() => ({}));
       if (!response.ok || !result.ok) throw new Error(result.detail || t("Could not delete theme."));
+      if (result.fallback) originalTheme = result.fallback;
       const collection = button.closest(".custom-theme-collection");
       if (collection?.querySelector('input[name="theme"]:checked')) {
         const garden = form.querySelector('input[name="theme"][value="garden"]');

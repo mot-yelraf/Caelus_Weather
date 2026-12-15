@@ -61,7 +61,10 @@
         </button>
         <button class="graph-trigger" type="button" data-open-graph aria-label="{{ t('Open graph') }}" title="{{ t('Graph') }}"><img src="/static/icons/dashboard-graph.svg" alt="" width="22" height="22" /></button>
         <button type="button" class="station-announcement-trigger" data-play-announcements aria-label="{{ t('Play announcements') }}" title="{{ t('Play announcements') }}"{% if settings.announcement_voice == 'none' or not (settings.announcements | selectattr('enabled') | first) %} disabled{% endif %}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10v4a2 2 0 0 0 2 2h5l8 4V4l-8 4H5a2 2 0 0 0-2 2Zm7-2v8m-5 0 1.4 5h3L8 16m13-6a3 3 0 0 1 0 4"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10v4h4l10 4V6L7 10H3Zm4 4 2 6h3l-2-5m10-5 2-2m-2 4h2m-2 2 2 2"/></svg>
+        </button>
+        <button type="button" data-open-background aria-haspopup="dialog" aria-controls="backgroundDialog" aria-label="{{ t('Preview dashboard backgrounds') }}" title="{{ t('Dashboard background') }}">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="1"/><path d="m6 16 4-4 3 3 2-2 3 3"/><circle cx="15.5" cy="9" r="1"/></svg>
         </button>
       </div>
       <h1 id="station-title">{{ settings.location_name or t('Your weather, alive.') }}</h1>
@@ -336,6 +339,13 @@
           <section class="graph-stage" aria-labelledby="graphStageTitle"><header><div><p class="eyebrow">{{ t('Selected observations') }}</p><h3 id="graphStageTitle">{{ t('Last 24 hours') }}</h3></div><p data-graph-stage-meta>{{ t('Choose up to four metrics.') }}</p></header><div class="graph-canvas-wrap"><canvas data-full-screen-graph role="img" aria-label="{{ t('Full-screen weather metric graph') }}"></canvas><p class="graph-stage-message" data-graph-stage-message>{{ t('Select a metric to graph it.') }}</p></div></section>
         </div>
       </div>
+    </dialog>
+
+    <dialog class="background-dialog" id="backgroundDialog" aria-label="{{ t('Preview dashboard backgrounds') }}">
+      <select id="backgroundChoice" aria-label="{{ t('Dashboard background') }}"></select>
+      <button class="button-primary" type="button" data-save-background>{{ t('Save background') }}</button>
+      <button class="button-secondary" type="button" data-close-background>{{ t('Return to dashboard') }}</button>
+      <p data-background-status role="status"></p>
     </dialog>
 
     <dialog class="settings-dialog" id="settingsDialog" aria-labelledby="settingsTitle">
