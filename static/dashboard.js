@@ -1083,6 +1083,9 @@ function displayClock(value, fallback) {
       enabled, port: card.querySelector('[name="davis_port"]').value,
       baud_rate: Number(card.querySelector('[name="davis_baud_rate"]').value),
       poll_interval_seconds: Number(card.querySelector('[name="davis_poll_interval_seconds"]').value),
+    } : key === "uwn" ? {
+      enabled, base_url: card.querySelector('[name="uwn_url"]').value,
+      poll_interval_seconds: Number(card.querySelector('[name="uwn_poll_interval_seconds"]').value),
     } : {
       enabled, model: card.querySelector(`[name="${prefix}_model"]`).value,
       usb_serial: card.querySelector(`[name="${prefix}_usb_serial"]`).value,
@@ -1100,9 +1103,9 @@ function displayClock(value, fallback) {
       if (key === "ecowitt" && ecowittSummary) {
         ecowittSummary.textContent = enabled ? ecowittDiscovery?.gateway_model || t("Ecowitt polling enabled") : t("Ecowitt polling disabled");
       }
-      showToast(settingsStatus, t("{station} saved.", {station: {
-        ecowitt: "Ecowitt", wmr100_usb: "Oregon Scientific", davis_vue: "Davis Vantage Vue", acurite_usb: "AcuRite",
-      }[key]}) + " " + t(enabled ? "Waiting for fresh readings." : "Acquisition disabled; history retained."));
+      const stationName = saved.name || option?.textContent || card.querySelector("summary strong").textContent;
+      showToast(settingsStatus, t("{station} saved.", {station: stationName}) + " " +
+        t(enabled ? "Waiting for fresh readings." : "Acquisition disabled; history retained."));
       await refreshStationConnections();
       if (key === stationKey) {
         setDashboardRefreshInterval(payload.poll_interval_seconds);
@@ -1125,7 +1128,13 @@ function displayClock(value, fallback) {
       root.querySelectorAll("[data-announcement-readings]").forEach((fieldset) => {
         const groups = Array.from(fieldset.querySelectorAll("[data-announcement-station]"));
         // Hide the controls without clearing selections during a station outage.
-        groups.forEach((group) => { group.hidden = !receiving.has(group.dataset.announcementStation); });
+        groups.forEach((group) => {
+          group.hidden = !receiving.has(group.dataset.announcementStation);
+          if (group.dataset.announcementStation === "uwn") {
+            const node = stations.find((item) => item.key === "uwn");
+            if (node) group.querySelector("[data-announcement-station-name]").textContent = node.name;
+          }
+        });
         fieldset.querySelector("[data-announcement-no-readings]").hidden = groups.some((group) => !group.hidden);
       });
     }
@@ -1143,6 +1152,11 @@ function displayClock(value, fallback) {
         if (option) option.disabled = !status.enabled;
         const metricOption = Array.from(metricDisplayStation.options).find((option) => option.value === item.key);
         if (metricOption) metricOption.disabled = !status.enabled;
+        if (item.key === "uwn") {
+          if (option) option.textContent = item.name;
+          if (metricOption) metricOption.textContent = item.name;
+          form.querySelector("[data-uwn-name]").textContent = status.station_id || t("Local HTTP API");
+        }
         const target = form.querySelector(`[data-source-status="${item.key}"]`);
         if (!target) return;
         target.textContent = !status.enabled ? t("Disabled · history retained") : status.last_error ||
