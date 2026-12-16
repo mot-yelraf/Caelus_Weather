@@ -2322,6 +2322,15 @@ function displayClock(value, fallback) {
   }
 
   const windDirections = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+  const windRoseBands = [
+    {maxKmh: 5, color: "#197447"},
+    {maxKmh: 10, color: "#4b963b"},
+    {maxKmh: 15, color: "#87a52b"},
+    {maxKmh: 20, color: "#c2a022"},
+    {maxKmh: 30, color: "#db791d"},
+    {maxKmh: 40, color: "#cc482c"},
+    {maxKmh: Infinity, color: "#992438"},
+  ];
 
   function drawWindRose(canvas, metric, generatedAt, hours) {
     const context = gaugeContext(canvas);
@@ -2330,29 +2339,20 @@ function displayClock(value, fallback) {
     const muted = styles.getPropertyValue("--muted").trim() || "rgba(235,247,240,.7)";
     const line = styles.getPropertyValue("--line").trim() || "rgba(196,235,220,.28)";
     const ink = styles.getPropertyValue("--ink").trim() || "#eef8f4";
-    const metricWind = metric.wind_speed?.unit === "km/h";
-    const speedBands = metricWind ? [
-      {maximum: 8, label: "0–8", color: "#b9e7fb"},
-      {maximum: 24, label: "8–24", color: "#72c7ed"},
-      {maximum: 48, label: "24–48", color: "#2e91ca"},
-      {maximum: Infinity, label: "48+", color: "#164d80"},
-    ] : [
-      {maximum: 5, label: "0–5", color: "#b9e7fb"},
-      {maximum: 15, label: "5–15", color: "#72c7ed"},
-      {maximum: 30, label: "15–30", color: "#2e91ca"},
-      {maximum: Infinity, label: "30+", color: "#164d80"},
-    ];
+    const speedUnit = metric.wind_speed?.unit || "mph";
+    const bandLimits = windRoseBands.map(({maxKmh}) => speedUnit === "km/h" ? maxKmh : maxKmh / 1.609344);
     const end = metricDate(generatedAt).getTime();
     const start = end - hours * 60 * 60 * 1000;
-    const bins = Array.from({length: 16}, () => ({bands: [0, 0, 0, 0], count: 0, speedTotal: 0}));
+    const bins = windDirections.map(() => ({bands: windRoseBands.map(() => 0), count: 0, speedTotal: 0}));
     (metric.wind_speed?.series || []).forEach((point) => {
       const time = metricDate(point.timestamp).getTime();
-      const direction = Number(point.direction);
-      const speed = Number(point.speed);
+      const direction = point.direction == null ? NaN : Number(point.direction);
+      const speed = point.speed == null ? NaN : Number(point.speed);
       if (!Number.isFinite(time) || time < start || time > end || !Number.isFinite(direction) || !Number.isFinite(speed)) return;
+      if (speed < 0) return;
       const directionIndex = Math.round(((direction % 360) + 360) % 360 / 22.5) % 16;
-      const bandIndex = speedBands.findIndex((band) => speed < band.maximum);
-      bins[directionIndex].bands[Math.max(0, bandIndex)] += 1;
+      const bandIndex = bandLimits.findIndex((limit) => speed < limit);
+      bins[directionIndex].bands[bandIndex] += 1;
       bins[directionIndex].count += 1;
       bins[directionIndex].speedTotal += speed;
     });
@@ -2385,7 +2385,7 @@ function displayClock(value, fallback) {
         const innerRadius = radius * accumulated / maxCount;
         accumulated += count;
         const outerRadius = radius * accumulated / maxCount;
-        context.fillStyle = speedBands[bandIndex].color;
+        context.fillStyle = windRoseBands[bandIndex].color;
         context.beginPath();
         context.arc(centerX, centerY, outerRadius, centerAngle - halfWidth, centerAngle + halfWidth);
         context.arc(centerX, centerY, innerRadius, centerAngle + halfWidth, centerAngle - halfWidth, true);
@@ -2421,19 +2421,22 @@ function displayClock(value, fallback) {
       context.fillText(t("No wind samples"), centerX, centerY);
     }
 
-    const legendWidth = 180;
-    const legendStart = centerX - legendWidth / 2;
     context.textAlign = "left";
-    context.font = "700 9px Inter, sans-serif";
-    speedBands.forEach((band, index) => {
-      const x = legendStart + index * legendWidth / 4;
+    context.font = "700 13px Inter, sans-serif";
+    windRoseBands.forEach((band, index) => {
+      const min = Math.round(bandLimits[index - 1] ?? 0);
+      const max = bandLimits[index];
+      const label = Number.isFinite(max) ? `${min}–${Math.round(max)}` : `${min}+`;
+      const itemCenter = centerX + (index - (windRoseBands.length - 1) / 2) * 27;
+      const x = itemCenter - (14 + context.measureText(label).width) / 2;
+      const y = index % 2 === 0 ? 261 : 277;
       context.fillStyle = band.color;
-      context.fillRect(x, 262, 8, 8);
+      context.fillRect(x, y - 5, 10, 10);
       context.fillStyle = muted;
-      context.fillText(band.label, x + 11, 267);
+      context.fillText(label, x + 14, y);
     });
     context.textAlign = "center";
-    context.fillText(metric.wind_speed?.unit || "mph", centerX, 283);
+    context.fillText(speedUnit, centerX, 292);
     canvas.windRoseSummary = {bins, total, hours};
   }
 

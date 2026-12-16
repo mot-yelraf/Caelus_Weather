@@ -672,6 +672,55 @@ def verify_dashboard(page: Page, base_url: str) -> None:
 
 
 
+def verify_wind_rose_bands(page: Page, base_url: str) -> None:
+    """Check the rendered speed bands in both time windows and unit systems."""
+    now = datetime.now(timezone.utc)
+    page.add_init_script(r"""(() => {
+        const fillText = CanvasRenderingContext2D.prototype.fillText;
+        CanvasRenderingContext2D.prototype.fillText = function (text, x, y) {
+            if (this.canvas.classList.contains('wind-rose-graph') && /^\d+[–+]/.test(text)) {
+                (this.canvas.windLegend ??= []).push([text, y, this.font]);
+            }
+            return fillText.call(this, text, x, y);
+        };
+    })();""")
+    page.route("**/embed.windy.com/**", lambda route: route.abort())
+    page.route("**/settings", lambda route: route.fulfill(json={}))
+
+    for unit, labels in (
+        ("km/h", ["0–5", "5–10", "10–15", "15–20", "20–30", "30–40", "40+"]),
+        ("mph", ["0–3", "3–6", "6–9", "9–12", "12–19", "19–25", "25+"]),
+    ):
+        factor = 1 if unit == "km/h" else 1.609344
+        speeds = (0, 5, 10, 15, 20, 30, 40, 100)
+        series = [
+            {"timestamp": (now - timedelta(minutes=index * 60 if index < 7 else 480)).isoformat(),
+             "direction": 0, "speed": speed / factor}
+            for index, speed in enumerate(speeds)
+        ]
+        payload = {"generated_at": now.isoformat(), "metrics": [{
+            "key": "wind_dir", "label": "Wind direction", "unit": "°", "decimals": 0,
+            "wind_speed": {"unit": unit, "current": 0, "decimals": 1, "series": series},
+        }]}
+        page.route("**/api/metrics/24h?*", lambda route: route.fulfill(json=payload))
+        page.goto(base_url, wait_until="domcontentloaded")
+        canvas = page.locator(".wind-rose-graph")
+        card = page.locator(".weather-metric-card").filter(has=canvas)
+        for hours, upper_band_count in ((24, 2), (6, 1)):
+            expect(card.locator("h3")).to_have_text(f"{hours}-hour Wind-Rose")
+            page.wait_for_function("hours => document.querySelector('.wind-rose-graph')?.windRoseSummary?.hours === hours", arg=hours)
+            assert canvas.evaluate("node => node.windRoseSummary.bins[0].bands") == [1] * 6 + [upper_band_count]
+            legend = canvas.evaluate("node => node.windLegend.slice(-7)")
+            assert [label for label, _, _ in legend] == labels
+            assert all("13px" in font for _, _, font in legend)
+            rows = [y for _, y, _ in legend]
+            assert rows == [rows[0], rows[1]] * 3 + [rows[0]]
+            assert rows[0] < rows[1]
+            if hours == 24:
+                card.click()
+        page.unroute("**/api/metrics/24h?*")
+
+
 def verify_metric_finishes(page: Page, base_url: str) -> None:
     """Verify disclosure state, finish persistence and equal-height framed views."""
     page.reload(wait_until="domcontentloaded")
@@ -1244,6 +1293,8 @@ def run_browser_check(base_url: str) -> None:
         context.tracing.start(screenshots=True, snapshots=True, sources=True)
         page = context.new_page()
         try:
+            with browser.new_page() as wind_rose_page:
+                verify_wind_rose_bands(wind_rose_page, base_url)
             with browser.new_context(viewport={"width": 1440, "height": 1200}) as windy_context:
                 verify_windy_layers(windy_context.new_page(), base_url)
             with browser.new_page(viewport={"width": 1440, "height": 1200}) as background_page:
