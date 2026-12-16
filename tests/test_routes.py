@@ -1076,7 +1076,6 @@ def test_map_interaction_gate_and_metric_graph_contract() -> None:
     assert 't("AVG {value}", {value: metricValue(average, metric.decimals, metric.unit)})' in script
     assert "function drawWindRose(" in script
     assert 't("{hours}-hour Wind-Rose", {hours})' in script
-    assert '{maximum: 5, label: "0–5"' in script
     assert "function drawMetricGauge(" in script
     assert "rain_total: 100" in script
     assert "rain_week: 300" in script

@@ -60,7 +60,9 @@ For illustrated setup and operating instructions, see the
   Choose Theme, Chrome, Brass, or Brass + Mahogany for that station’s metric
   cards. Metal gauges use
   centered circular bezels at the same height as graph areas. Both Wind Rose
-  windows also use circular bezels; other graphs keep rectangular frames. Menu
+  windows also use circular bezels with seven speed bands in km/h (0–5, 5–10,
+  10–15, 15–20, 20–30, 30–40, and 40+). Imperial legends show the same
+  cutoffs rounded to whole mph. Other graphs keep rectangular frames. Menu
   sections start collapsed and keep their open/closed state across settings saves.
   Unsaved finish previews revert when Settings closes.
 - Full-screen live history graph with eight selectable windows from one hour to
