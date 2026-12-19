@@ -95,13 +95,15 @@ def test_simultaneous_sources_keep_current_readings_exports_and_graphs_separate(
     }
 
 
-def test_dashboard_selection_is_explicit_and_exports_stay_in_selected_station(app):
+def test_current_tile_selection_is_independent_of_histories_and_exports(app):
     client = TestClient(app)
     response = client.get("/?station=acurite_usb")
     assert response.status_code == 200
     assert 'data-station-key="acurite_usb"' in response.text
     assert 'value="acurite_usb" selected' in response.text
-    assert "format=csv&amp;station=acurite_usb" in response.text
+    assert "format=csv&amp;station=ecowitt" in response.text
+    assert 'data-station-history="ecowitt"' in response.text
+    assert 'data-station-history="acurite_usb"' in response.text
     assert 'data-station-card="ecowitt"' in response.text
     assert 'data-station-card="acurite_usb"' in response.text
     assert 'data-station-key="ecowitt"' in client.get("/?station=ecowitt").text
@@ -478,7 +480,8 @@ def test_davis_settings_history_exports_and_atomic_validation(app):
     assert client.get("/api/station/capabilities?station=davis_vue").json()["units"]["wind_gust"] == "mph"
     html = client.get("/?station=davis_vue").text
     assert 'data-station-card="davis_vue"' in html and 'value="davis_vue" selected' in html
-    assert 'format=csv&amp;station=davis_vue' in html
+    export_picker = html.split('data-export-station', 1)[1].split('</select>', 1)[0]
+    assert '<option value="davis_vue">Davis Vantage Vue</option>' in export_picker
     assert client.get("/api/readings/current?station=ecowitt").json()["reading"]["temperature"] == 90
     assert client.get("/api/readings/current?station=acurite_usb").json()["reading"]["temperature"] == 68
     response = client.post("/api/stations/davis_vue/settings", json={

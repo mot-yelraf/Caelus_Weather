@@ -2,6 +2,8 @@ import json
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
+import pytest
+
 import caelus.forecast as forecast_module
 from caelus.forecast import (
     MET_URL,
@@ -206,24 +208,11 @@ def test_frost_decision_uses_next_24_hours_across_midnight(monkeypatch) -> None:
             return current.astimezone(tz) if tz else current.replace(tzinfo=None)
 
     monkeypatch.setattr(forecast_module, "datetime", FixedDateTime)
-    rows = [
-        {
-            "time": time,
-            "temperature_f": temperature,
-            "condition": "Clear",
-            "precip_probability": 0,
-            "precipitation_mm": 0,
-            "wind_mph": 2,
-            "humidity": 50,
-            "cloud_percent": 0,
-            "duration_hours": 1,
-        }
-        for time, temperature in (
-            ("2026-09-03T18:00:00+00:00", 50),
-            ("2026-09-03T21:00:00+00:00", 45),
-            ("2026-09-04T02:00:00+00:00", 25),
-        )
-    ]
+    rows = normalize_open_meteo({"hourly": {
+        "time": ["2026-09-03T18:00:00Z", "2026-09-03T21:00:00Z", "2026-09-04T02:00:00Z"],
+        "temperature_2m": [50, 45, 25],
+        "relative_humidity_2m": [90, 90, 90],
+    }}, "UTC")
 
     forecast = build_forecast("open_meteo", rows, "UTC")
     frost = build_decisions(forecast)[1]
@@ -231,16 +220,105 @@ def test_frost_decision_uses_next_24_hours_across_midnight(monkeypatch) -> None:
     assert forecast["low_f"] == 45
     assert forecast["decision_low_f"] == 25
     assert frost["status"] == "Protect tender plants"
-    assert frost["detail"] == "Next 24-hour low 25°F."
+    assert frost["detail"] == "Possible surface frost in the next 24 hours."
 
 
-def test_exact_zero_and_missing_forecast_lows_are_distinct() -> None:
-    freezing = build_decisions({"ok": True, "decision_low_f": 0})[1]
-    unavailable = build_decisions({"ok": True})[1]
+@pytest.mark.parametrize(("temperature", "humidity", "cooling"), [
+    (2, 90, 2), (2, 70, 4.56), (3, 100, 3), (0, 100, 0), (-5, 100, -0.58),
+    (2, 0, None), (2, 101, None), (2, None, None), (2, float("nan"), None),
+])
+def test_surface_frost_cooling(temperature, humidity, cooling):
+    actual = forecast_module.frost_cooling_needed_c(temperature, humidity)
+    if cooling is None:
+        assert actual is None
+    else:
+        assert actual == pytest.approx(cooling, abs=0.02)
 
-    assert freezing["status"] == "Protect tender plants"
-    assert freezing["detail"] == "Next 24-hour low 0°F."
-    assert unavailable["status"] == "Forecast unavailable"
+
+def test_frost_uses_unrounded_inputs_and_reports_incomplete_coverage(monkeypatch):
+    now = datetime(2026, 9, 3, 18, tzinfo=timezone.utc)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now.astimezone(tz)
+
+    monkeypatch.setattr(forecast_module, "datetime", Clock)
+    times = [int((now + timedelta(hours=hour)).timestamp()) for hour in range(26)]
+    payload = {"hourly": {
+        "time": times,
+        "temperature_2m": [65] * 24 + [35.6, 35.6],
+        "relative_humidity_2m": [90] * 26,
+    }}
+    rows = normalize_open_meteo(payload, "UTC")
+    assert rows[24]["temperature_f"] == 36
+    assert rows[24]["frost_cooling_needed_c"] == pytest.approx(2)
+
+    def frost_at(samples, when=now):
+        forecast = build_forecast("open_meteo", samples, "UTC")
+        return forecast_module._frost_forecast(forecast, when)
+
+    assert frost_at(rows)["status"] == "no_signal"
+    assert frost_at(rows, now + timedelta(minutes=30))["status"] == "possible"
+    assert frost_at(rows[1:])["status"] == "unavailable"
+    assert frost_at(rows[:1])["status"] == "unavailable"
+    assert frost_at(rows[25:])["status"] == "unavailable"
+    assert frost_at([{**rows[0], "frost_cooling_needed_c": None}, *rows[1:]])["status"] == "unavailable"
+
+
+@pytest.mark.parametrize(("month", "day"), [(3, 7), (10, 31)])
+def test_frost_decision_uses_elapsed_hours_across_dst(monkeypatch, month, day):
+    now = datetime(2026, month, day, 19, tzinfo=timezone.utc)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now.astimezone(tz)
+
+    monkeypatch.setattr(forecast_module, "datetime", Clock)
+    rows = normalize_open_meteo({"hourly": {
+        "time": [int((now + timedelta(hours=hours)).timestamp()) for hours in (23.5, 24.5)],
+        "temperature_2m": [35.6, 29],
+        "relative_humidity_2m": [90, 90],
+    }}, "America/Denver")
+    result = build_forecast("open_meteo", rows, "America/Denver")
+    assert result["decision_low_f"] == 36
+    assert forecast_module._frost_forecast(result, now)["cooling_needed_c"] == pytest.approx(2)
+
+
+def test_rolling_frost_estimate_expires_and_last_good_forecast_stays_available(monkeypatch, tmp_path):
+    now = datetime(2026, 9, 3, 18, tzinfo=timezone.utc)
+    clock = now
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return clock.astimezone(tz)
+
+    monkeypatch.setattr(forecast_module, "datetime", Clock)
+    rows = normalize_open_meteo({"hourly": {
+        "time": [(now - timedelta(minutes=30)).isoformat(), (now + timedelta(minutes=30)).isoformat()],
+        "temperature_2m": [35.6, 37],
+        "relative_humidity_2m": [90, 60],
+    }}, "UTC")
+    service = ForecastService(tmp_path / "forecast.json")
+    monkeypatch.setattr(service, "_fetch", lambda *_: rows)
+    settings = AppSettings(latitude=40, longitude=-105, timezone="UTC", forecast_provider="open_meteo")
+    first = service.get(settings)
+    assert first["frost"]["status"] == "possible"
+    assert "frost_samples" not in first
+    assert first["frost"]["expires"] == (now + timedelta(minutes=30)).isoformat()
+    clock = now + timedelta(minutes=30)
+    assert service.get(settings)["frost"] == {"status": "unavailable"}
+
+    def offline(*_):
+        raise OSError("offline")
+
+    monkeypatch.setattr(service, "_fetch", offline)
+    clock = now + timedelta(days=2)
+    cached = service.get(settings)
+    assert cached["ok"] and cached["stale"] and cached["hours"]
+    assert cached["frost"] == {"status": "unavailable"}
 
 
 def test_outdoor_decision_chooses_a_contiguous_period_with_its_duration() -> None:

@@ -28,7 +28,7 @@ from caelus.observations import METRIC_UNITS
 from caelus.location import resolve_ip_location
 from caelus.folder_picker import choose_host_folder, folder_picker_available
 from caelus.localization import resolve_display_locale
-from caelus.metrics import build_24_hour_metric_cards, build_daily_graph_metrics, metric_display_options
+from caelus.metrics import build_24_hour_metric_cards, build_daily_graph_metrics, current_heat_warning, metric_display_options
 from caelus.settings import (
     ALLOWED_EXPORT_FORMATS,
     FOLDER_PATH_ERROR,
@@ -121,19 +121,70 @@ def reading_for_display(
     return result
 
 
+def _current_display_units(settings: AppSettings) -> dict[str, str]:
+    return {
+        field: display_unit_for(field, settings.unit_system, settings.pressure_unit)
+        for field in (
+            "temperature", "feels_like", "wind_chill", "pressure", "absolute_pressure",
+            "indoor_absolute_pressure", "wind_speed", "wind_gust", "rain_total",
+        )
+    }
+
+
 def register_routes(app: FastAPI) -> None:
     voice_preview_lock = asyncio.Lock()
 
-    def station_runtime(request: Request, key: str | None = None):
+    def station_runtime(request: Request, key: str | None = None, *, prefer_enabled: bool = False):
         """Resolve station selection per request, never through mutable global UI state."""
         stations = getattr(app.state, "stations", {})
         if stations:
-            selected = key or request.query_params.get("station", app.state.settings.weather_adapter)
+            selected = key or request.query_params.get("station")
+            if selected is None and prefer_enabled:
+                preferred = app.state.settings.weather_adapter
+                if preferred in stations and runtime_status(stations[preferred]).get("enabled"):
+                    return stations[preferred]
+                return next(
+                    (item for item in stations.values() if runtime_status(item).get("enabled")),
+                    stations.get(preferred) or next(iter(stations.values())),
+                )
+            if selected is None:
+                selected = app.state.settings.weather_adapter
             if selected not in stations:
                 raise HTTPException(status_code=404, detail="Unknown weather station")
             return stations[selected]
         return SimpleNamespace(key="", name="Weather station", data_logger=app.state.data_logger,
                                poller=app.state.poller, adapter=getattr(app.state, "weather_adapter", None))
+
+    def runtime_status(runtime) -> dict[str, Any]:
+        if runtime.adapter is not None:
+            return runtime.adapter.status()
+        gateway = getattr(app.state, "gateway", None) if runtime.key in ("", "ecowitt") else None
+        if gateway is not None:
+            return gateway.status()
+        return {"enabled": False, "state": "unavailable", "label": "Station service unavailable"}
+
+    async def current_reading(
+        runtime, settings: AppSettings, status: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        raw = await asyncio.to_thread(runtime.data_logger.get_latest) or {}
+        interval = getattr(runtime.poller, "settings", settings).poll_interval_seconds
+        warning = current_heat_warning(raw, datetime.now(timezone.utc), interval, settings.unit_system)
+        if warning is not None:
+            if status is None:
+                status = runtime_status(runtime)
+            if not status.get("enabled") or not status.get("observation_fresh"):
+                warning = None
+        usb_rain = runtime.key in ("acurite_usb", "wmr100_usb")
+        absolute_pressure = usb_rain and settings.altitude_m is None
+        return {
+            "reading": reading_for_display(raw, settings.unit_system, settings.pressure_unit),
+            "heat_warning": warning,
+            "poll_interval_seconds": interval,
+            "pressure_field": ("absolute_pressure" if runtime.key == "wmr100_usb" else "indoor_absolute_pressure")
+            if absolute_pressure else "pressure",
+            "pressure_label": "Absolute pressure" if absolute_pressure else "Barometric pressure" if usb_rain else "Pressure",
+            "rain_label": "Recorded rain today" if usb_rain else "Rain today",
+        }
 
     def theme_manager() -> ThemeManager:
         manager = getattr(app.state, "theme_manager", None)
@@ -183,12 +234,22 @@ def register_routes(app: FastAPI) -> None:
     async def dashboard(request: Request) -> Any:
         settings: AppSettings = app.state.settings
         locale = resolve_display_locale(settings.language_mode, request.headers.get("accept-language", ""))
-        runtime = station_runtime(request)
-        data_logger: DataLogger = runtime.data_logger
-        latest = reading_for_display(
-            await asyncio.to_thread(data_logger.get_latest),
-            settings.unit_system,
-            settings.pressure_unit,
+        runtime = station_runtime(request, prefer_enabled=True)
+        status = runtime_status(runtime)
+        current = await current_reading(runtime, settings, status)
+        latest = current["reading"]
+        available_stations = [
+            {
+                "key": item.key,
+                "name": item.name,
+                "enabled": bool(item.adapter and runtime_status(item).get("enabled")),
+                "poll_interval_seconds": getattr(item.poller, "settings", settings).poll_interval_seconds,
+            }
+            for item in getattr(app.state, "stations", {}).values()
+        ]
+        history_station = next(
+            (item["key"] for item in available_stations if item["enabled"] and item["key"] == settings.weather_adapter),
+            next((item["key"] for item in available_stations if item["enabled"]), None),
         )
         forecast_service = getattr(app.state, "forecast_service", None)
         forecast = (
@@ -229,26 +290,23 @@ def register_routes(app: FastAPI) -> None:
                 "t": locale.translate,
                 "translate_weather": locale.language in TARGETS and bool(getattr(app.state, "weather_translator", None)),
                 "latest": latest,
-                "station": (await ecowitt_status(request)).get("station", {}),
+                "station": status.get("station", {}),
+                "heat_warning": current["heat_warning"],
+                "pressure_field": current["pressure_field"],
+                "pressure_label": current["pressure_label"],
+                "rain_label": current["rain_label"],
                 "active_station": runtime.key,
-                "active_station_name": runtime.name,
-                "metric_station_key": runtime.key or settings.weather_adapter,
+                "history_station": history_station or (available_stations[0]["key"] if available_stations else ""),
+                "metric_station_key": history_station or settings.weather_adapter,
                 "station_metric_display": {
                     key: settings.metric_display_for(key) for key in STATION_KEYS
                 },
-                "station_interval": runtime.poller.settings.poll_interval_seconds if hasattr(runtime.poller, "settings") else settings.poll_interval_seconds,
+                "station_interval": current["poll_interval_seconds"],
                 "acurite_profiles": CONSOLE_PROFILES,
                 "wmr100_models": WMR100_MODELS,
                 "davis_baud_rates": DAVIS_BAUD_RATES,
                 "acurite_profile": console_profile(settings.acurite_model),
-                "available_stations": [
-                    {
-                        "key": item.key,
-                        "name": item.name,
-                        "enabled": item.adapter is not None and item.adapter.status().get("enabled", False),
-                    }
-                    for item in getattr(app.state, "stations", {}).values()
-                ],
+                "available_stations": available_stations,
                 "latest_observation_time": locale.timestamp(
                     latest.get("timestamp", ""),
                     locale.translate(format_observation_time(latest.get("timestamp"), settings.timezone)),
@@ -267,10 +325,7 @@ def register_routes(app: FastAPI) -> None:
                 "forecast_hours": forecast_hours,
                 "current_forecast": current_forecast,
                 "decisions": build_decisions(forecast),
-                "display_units": {
-                    field: display_unit_for(field, settings.unit_system, settings.pressure_unit)
-                    for field in ("temperature", "feels_like", "wind_chill", "pressure", "indoor_absolute_pressure", "wind_speed", "wind_gust", "rain_total")
-                },
+                "display_units": _current_display_units(settings),
                 "metric_display_options": metric_display_options(),
                 "announcement_stations": station_metric_options(getattr(app.state, "stations", {}), with_status=True),
                 "announcement_weekdays": WEEKDAYS,
@@ -665,8 +720,12 @@ def register_routes(app: FastAPI) -> None:
     @app.get("/api/stations")
     async def list_stations() -> Dict[str, Any]:
         """List independent local sources and their in-memory health."""
-        return {"stations": [{"key": item.key, "name": item.name, "status": item.adapter.status()}
-                             for item in getattr(app.state, "stations", {}).values()]}
+        settings = app.state.settings
+        return {"stations": [
+            {"key": item.key, "name": item.name, "status": runtime_status(item),
+             "poll_interval_seconds": getattr(item.poller, "settings", settings).poll_interval_seconds}
+            for item in getattr(app.state, "stations", {}).values()
+        ]}
 
     @app.post("/api/stations/{key}/settings")
     async def configure_station(key: str, request: Request) -> Response:
@@ -740,13 +799,8 @@ def register_routes(app: FastAPI) -> None:
     @app.get("/api/station/status")
     @app.get("/api/ecowitt/status")
     async def ecowitt_status(request: Request) -> Dict[str, Any]:
-        adapter = station_runtime(request, "ecowitt" if request.url.path == "/api/ecowitt/status" else None).adapter
-        if adapter is not None:
-            return adapter.status()
-        gateway = getattr(app.state, "gateway", None)
-        if gateway is None:
-            return {"enabled": False, "state": "unavailable", "label": "Station service unavailable"}
-        return gateway.status()
+        runtime = station_runtime(request, "ecowitt" if request.url.path == "/api/ecowitt/status" else None)
+        return runtime_status(runtime)
 
     @app.post("/api/ecowitt/discover")
     async def ecowitt_discover(request: Request) -> Response:
@@ -828,21 +882,14 @@ def register_routes(app: FastAPI) -> None:
     async def get_current_reading(request: Request) -> Dict[str, Any]:
         """Return the selected station's latest stored observation."""
         settings: AppSettings = app.state.settings
-        latest = reading_for_display(
-            await asyncio.to_thread(station_runtime(request).data_logger.get_latest),
-            settings.unit_system,
-            settings.pressure_unit,
-        )
+        runtime = station_runtime(request)
+        current = await current_reading(runtime, settings)
         return {
-            "reading": latest,
+            **current,
             "latest_observation_time": format_observation_time(
-                latest.get("timestamp"), settings.timezone
+                current["reading"].get("timestamp"), settings.timezone
             ),
-            "poll_interval_seconds": getattr(station_runtime(request).poller, "settings", settings).poll_interval_seconds,
-            "display_units": {
-                field: display_unit_for(field, settings.unit_system, settings.pressure_unit)
-                for field in ("temperature", "feels_like", "wind_chill", "pressure", "indoor_absolute_pressure", "wind_speed", "wind_gust", "rain_total")
-            },
+            "display_units": _current_display_units(settings),
         }
 
     @app.get("/api/metrics/24h")

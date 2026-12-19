@@ -195,7 +195,7 @@ def verify_dashboard(page: Page, base_url: str) -> None:
     expect(page.locator("#sunlightHeading")).to_have_text(re.compile(r"^Sun & Moon - [A-Z][a-z]+ \d{1,2}$"))
     for selector in (
         "#currentReadingsHeading", "#sunlightHeading", ".map-heading h2",
-        ".lunar-heading h2", "#lunarDate", ".weather-metric-card h3",
+        ".lunar-heading h2", "#lunarDate",
     ):
         heading = page.locator(selector).first
         expect(heading).to_have_css("font-family", "Georgia, serif")
@@ -241,7 +241,7 @@ def verify_dashboard(page: Page, base_url: str) -> None:
         row = page.locator(".map-row")
         radar = row.locator(".map-card").bounding_box()
         moon = row.locator(".lunar-header").bounding_box()
-        metrics = page.locator(".weather-metric-grid").bounding_box()
+        metrics = page.locator(".dashboard-shell").bounding_box()
         row_bounds = row.bounding_box()
         assert radar and moon and metrics and row_bounds
         assert abs(row_bounds["width"] - metrics["width"]) < 1
@@ -686,6 +686,9 @@ def verify_wind_rose_bands(page: Page, base_url: str) -> None:
     })();""")
     page.route("**/embed.windy.com/**", lambda route: route.abort())
     page.route("**/settings", lambda route: route.fulfill(json={}))
+    page.route("**/api/stations", lambda route: route.fulfill(json={"stations": [
+        {"key": "ecowitt", "name": "Ecowitt", "status": {"enabled": True}, "poll_interval_seconds": 300},
+    ]}))
 
     for unit, labels in (
         ("km/h", ["0–5", "5–10", "10–15", "15–20", "20–30", "30–40", "40+"]),
@@ -749,8 +752,16 @@ def verify_metric_finishes(page: Page, base_url: str) -> None:
         })
         assert response.ok
     page.reload(wait_until="domcontentloaded")
-    toggle = page.locator("[data-toggle-weather-metrics]")
-    metric_cards = page.locator(".weather-metric-card:visible")
+    ecowitt_history = page.locator('[data-station-history="ecowitt"]')
+    acurite_history = page.locator('[data-station-history="acurite_usb"]')
+    expect(ecowitt_history).to_be_visible()
+    expect(acurite_history).to_be_visible()
+    expect(ecowitt_history.locator('.weather-metric-card h3').first).to_have_css("font-family", "Georgia, serif")
+    expect(acurite_history.locator('.metric-current')).to_contain_text("30.1")
+    assert abs(ecowitt_history.locator('.weather-metric-grid').bounding_box()["width"] -
+               page.locator(".map-row").bounding_box()["width"]) < 1
+    toggle = ecowitt_history.locator("[data-toggle-weather-metrics]")
+    metric_cards = ecowitt_history.locator(".weather-metric-card:visible")
     for width, columns in ((1440, 4), (900, 2), (390, 1)):
         page.set_viewport_size({"width": width, "height": 1200})
         expect(metric_cards).to_have_count(columns)
@@ -766,7 +777,7 @@ def verify_metric_finishes(page: Page, base_url: str) -> None:
     expect(metric_cards).to_have_count(6)
     toggle.click()
 
-    arrange = page.get_by_role("button", name="Rearrange metric tiles")
+    arrange = ecowitt_history.get_by_role("button", name="Rearrange metric tiles")
     arrange.press("Enter")
     dialog = page.locator("#settingsDialog")
     expect(dialog).to_be_visible()
@@ -794,9 +805,9 @@ def verify_metric_finishes(page: Page, base_url: str) -> None:
     humidity = metric_display.locator('[data-metric-style-key="humidity"]')
     pressure = metric_display.locator('[data-metric-style-key="pressure"]')
     finish.select_option("chrome")
-    expect(page.locator('body')).to_have_attribute('data-metric-tile-style', 'chrome')
+    expect(ecowitt_history).to_have_attribute('data-metric-tile-style', 'chrome')
     page.locator('[data-close-settings]').first.click()
-    expect(page.locator('body')).to_have_attribute('data-metric-tile-style', 'theme')
+    expect(ecowitt_history).to_have_attribute('data-metric-tile-style', 'theme')
     page.locator('[data-open-settings]').click()
     page.locator('[data-settings-pane="appearance"]').click()
     handle = metric_display.get_by_role("button", name="Move Relative pressure")
@@ -822,7 +833,7 @@ def verify_metric_finishes(page: Page, base_url: str) -> None:
     station.select_option("acurite_usb")
     expect(finish).to_have_value("theme")
     expect(pressure).to_have_value("graph24hr")
-    expect(page.locator("body")).to_have_attribute("data-metric-tile-style", "chrome")
+    expect(ecowitt_history).to_have_attribute("data-metric-tile-style", "chrome")
     expect(visible_fields).to_have_count(1)
     expect(humidity).to_be_hidden()
     expect(pressure).to_be_visible()
@@ -842,9 +853,9 @@ def verify_metric_finishes(page: Page, base_url: str) -> None:
     expect(pressure).to_be_visible()
     expect(pressure).to_have_value("gauge")
     expect(finish).to_have_value("brass_mahogany")
-    expect(page.locator("body")).to_have_attribute("data-metric-tile-style", "chrome")
-    expect(page.locator("#weatherHistoryTitle")).to_contain_text("Ecowitt · 24-hour sensor metrics")
-    dashboard_cards = page.locator(".weather-metric-card")
+    expect(ecowitt_history).to_have_attribute("data-metric-tile-style", "chrome")
+    expect(ecowitt_history.locator("[data-history-title]")).to_contain_text("Ecowitt · 24-hour sensor metrics")
+    dashboard_cards = ecowitt_history.locator(".weather-metric-card")
     expect(dashboard_cards).to_have_count(6)
     assert dashboard_cards.evaluate_all("nodes => nodes.map(node => node.dataset.metricKey)") == saved_order
     station.select_option("ecowitt")
@@ -855,27 +866,42 @@ def verify_metric_finishes(page: Page, base_url: str) -> None:
     other_station = page.context.new_page()
     other_station.route("https://embed.windy.com/**", lambda route: route.abort())
     other_station.goto(f"{base_url}/?station=acurite_usb", wait_until="domcontentloaded")
-    expect(other_station.locator("#weatherHistoryTitle")).to_contain_text("AcuRite · 24-hour sensor metrics")
-    expect(other_station.locator("[data-toggle-weather-metrics]")).to_be_hidden()
-    expect(other_station.locator("body")).to_have_attribute("data-metric-tile-style", "brass_mahogany")
-    other_station.get_by_role("button", name="Rearrange metric tiles").click()
+    other_ecowitt = other_station.locator('[data-station-history="ecowitt"]')
+    other_acurite = other_station.locator('[data-station-history="acurite_usb"]')
+    expect(other_ecowitt).to_be_visible()
+    expect(other_ecowitt.locator('.weather-metric-card[data-metric-key="temperature"]')).to_contain_text("74.0")
+    expect(other_acurite.locator("[data-history-title]")).to_contain_text("AcuRite · 24-hour sensor metrics")
+    expect(other_acurite.locator("[data-toggle-weather-metrics]")).to_be_hidden()
+    expect(other_ecowitt).to_have_attribute("data-metric-tile-style", "chrome")
+    expect(other_acurite).to_have_attribute("data-metric-tile-style", "brass_mahogany")
+    expect(other_station.locator('[data-reading-field="temperature"]')).to_have_text("55.0")
+    other_arrange = other_acurite.get_by_role("button", name="Rearrange metric tiles")
+    other_arrange.click()
     expect(other_station.locator("[data-metric-display-station]")).to_have_value("acurite_usb")
     expect(other_station.locator("[data-metric-display] [data-metric-style-key]:visible")).to_have_count(1)
     other_station.keyboard.press("Escape")
-    expect(other_station.get_by_role("button", name="Rearrange metric tiles")).to_be_focused()
-    other_card = other_station.locator('.weather-metric-card[data-metric-key="pressure"]')
+    expect(other_arrange).to_be_focused()
+    other_card = other_acurite.locator('.weather-metric-card[data-metric-key="pressure"]')
     expect(other_card.locator(".metric-visual")).to_have_class(re.compile("is-gauge"))
     with other_station.expect_response(lambda response: response.url == f"{base_url}/settings" and response.request.method == "POST") as card_save:
         other_card.click()
     assert card_save.value.ok
     other_station.reload(wait_until="domcontentloaded")
     expect(other_card.locator(".metric-visual")).not_to_have_class(re.compile("is-gauge"))
+    other_station.locator("[data-open-graph]").click()
+    graph_picker = other_station.locator("[data-graph-station]")
+    expect(graph_picker).to_have_value("ecowitt")
+    with other_station.expect_request(
+        lambda request: "/api/metrics/range?" in request.url and "station=acurite_usb" in request.url
+    ):
+        graph_picker.select_option("acurite_usb")
+    other_station.locator("[data-close-graph]").click()
     other_station.close()
     page.locator('[data-settings-pane="forecast"]').click()
     page.locator('[data-save-pane="forecast"]').click()
     expect(page.locator('[data-settings-status]')).to_have_text('Forecast saved.')
     assert page.locator('#settingsDialog details').evaluate_all('nodes => nodes.map(node => node.open)') == disclosure_states
-    expect(page.locator('body')).to_have_attribute('data-metric-tile-style', 'chrome')
+    expect(ecowitt_history).to_have_attribute('data-metric-tile-style', 'chrome')
 
     page.locator('[data-settings-pane="appearance"]').click()
     map_section = sections.filter(has=page.get_by_text("Map", exact=True))
@@ -949,7 +975,7 @@ def verify_metric_finishes(page: Page, base_url: str) -> None:
 
     page.locator('[data-close-settings]').first.click()
     page.reload(wait_until="domcontentloaded")
-    expect(page.locator('body')).to_have_attribute('data-metric-tile-style', 'chrome')
+    expect(ecowitt_history).to_have_attribute('data-metric-tile-style', 'chrome')
 
     expect(page.locator("#settingsDialog details[open]")).to_have_count(0)
     now = datetime.now(timezone.utc)
@@ -968,7 +994,7 @@ def verify_metric_finishes(page: Page, base_url: str) -> None:
             metric["wind_speed"] = {"unit": "mph", "current": 5, "decimals": 1, "series": [
                 {"timestamp": point["timestamp"], "direction": 225, "speed": 5} for point in series]}
         metrics.append(metric)
-    page.route("**/api/metrics/24h?*", lambda route: route.fulfill(json={
+    page.route("**/api/metrics/24h?station=ecowitt", lambda route: route.fulfill(json={
         "metrics": metrics, "generated_at": now.isoformat(), "timezone": "UTC",
     }))
     styles = {key: "gauge" for key in page.locator("[data-metric-style-key]").evaluate_all(
@@ -981,7 +1007,7 @@ def verify_metric_finishes(page: Page, base_url: str) -> None:
         })
         assert response.ok
         page.reload(wait_until="domcontentloaded")
-        gauges = page.locator('.weather-metric-card:visible .metric-visual.is-gauge')
+        gauges = ecowitt_history.locator('.weather-metric-card:visible .metric-visual.is-gauge')
         expect(gauges).to_have_count(4)
         for width in (1440, 390, 320):
             page.set_viewport_size({"width": width, "height": 1200})
@@ -997,9 +1023,9 @@ def verify_metric_finishes(page: Page, base_url: str) -> None:
                 assert abs(canvas['x'] + canvas['width'] / 2 - bounds['x'] - bounds['width'] / 2) < 1
                 assert abs(canvas['y'] + canvas['height'] / 2 - bounds['y'] - bounds['height'] / 2) < 1
                 assert gauge.evaluate('node => node.scrollWidth <= node.clientWidth')
-            page.locator('.weather-metric-grid').screenshot(path=RESULTS / f'metric-{tile_finish}-{width}.png')
+            ecowitt_history.locator('.weather-metric-grid').screenshot(path=RESULTS / f'metric-{tile_finish}-{width}.png')
         # Graph mode retains a rectangular frame when cycling a dial.
-        card = page.locator('.weather-metric-card:visible').first
+        card = ecowitt_history.locator('.weather-metric-card:visible').first
         card.click()
         expect(card.locator('.metric-visual.is-round')).to_have_count(0)
         graph_height = card.locator('.metric-visual').bounding_box()['height']
@@ -1007,14 +1033,14 @@ def verify_metric_finishes(page: Page, base_url: str) -> None:
         page.set_viewport_size({"width": 1440, "height": 1200})
         page.wait_for_function("""() => {
             const [graph, gauge] = document.querySelectorAll(
-                '.weather-metric-card:not([hidden]) .weather-metric-stats'
+                '[data-station-history="ecowitt"] .weather-metric-card:not([hidden]) .weather-metric-stats'
             );
             return graph && gauge && Math.abs(
                 graph.getBoundingClientRect().top - gauge.getBoundingClientRect().top
             ) < 1;
         }""")
         card.screenshot(path=RESULTS / f'metric-graph-{tile_finish}.png')
-        wind = page.locator('.weather-metric-card:visible').nth(3)
+        wind = ecowitt_history.locator('.weather-metric-card:visible').nth(3)
         for hours in (24, 6):
             wind.click()
             expect(wind.locator('h3')).to_have_text(f'{hours}-hour Wind-Rose')
@@ -1086,6 +1112,41 @@ def verify_severe_weather(page: Page) -> None:
     page.clock.fast_forward(121_000)
     expect(daily).to_be_visible()
     expect(notification).to_be_hidden()
+
+    frost_warning = page.locator('[data-frost-warning]')
+    expect(frost_warning).to_be_hidden()
+    payload.update(alerts=[], alerts_stale=False, frost={
+        'status': 'possible', 'cooling_needed_c': 2,
+        'time': (now + timedelta(minutes=8)).isoformat(),
+        'expires': (now + timedelta(minutes=8, seconds=30)).isoformat(),
+    })
+    page.clock.fast_forward(61_000)
+    expect(frost_warning).to_be_visible()
+    expect(frost_warning).to_contain_text('cooling needed')
+    expect(frost_warning.locator('time')).to_be_visible()
+    for width in (1440, 390, 320):
+        page.set_viewport_size({'width': width, 'height': 900})
+        expect(frost_warning).to_be_visible()
+        assert frost_warning.evaluate(
+            "node => node.getBoundingClientRect().right <= node.closest('.readings-panel').getBoundingClientRect().right"
+        )
+        if width == 1440:
+            assert frost_warning.evaluate(
+                "node => node.offsetTop === node.previousElementSibling.offsetTop && "
+                "node.offsetLeft > node.previousElementSibling.offsetLeft"
+            )
+    payload['alerts'] = [{
+        **alert, 'event': 'Frost Advisory', 'severity': 'Minor',
+        'expires': (now + timedelta(minutes=7, seconds=30)).isoformat(),
+    }]
+    page.clock.fast_forward(61_000)
+    expect(frost_warning).to_contain_text('NWS Frost Advisory')
+    expect(notification).to_contain_text('Frost Advisory')
+    page.clock.fast_forward(61_000)
+    expect(frost_warning).to_contain_text('cooling needed')
+    expect(notification).to_be_hidden()
+    page.clock.fast_forward(30_000)
+    expect(frost_warning).to_be_hidden()
 
 
 def verify_station_connections(page: Page, base_url: str) -> None:
@@ -1199,10 +1260,15 @@ def verify_station_connections(page: Page, base_url: str) -> None:
         page.locator("#settingsDialog").screenshot(path=RESULTS / f"station-connections-{width}.png")
     page.locator("[data-close-settings]").first.click()
     expect(picker.locator('option[value="davis_vue"]')).to_be_enabled()
+    page.evaluate("window.currentTileSwitchTest = true")
     picker.select_option("acurite_usb")
     page.wait_for_url("**/?station=acurite_usb")
-    expect(page.locator('[data-reading-field="temperature"]')).to_have_text("55.0")
-    expect(page.locator('a[href="/export?format=csv&station=acurite_usb"]')).to_have_count(1)
+    assert page.evaluate("window.currentTileSwitchTest") is True
+    expect(page.locator('[data-reading-field="temperature"]')).to_have_text("55")
+    expect(page.locator('[data-pressure-label]')).to_have_text(re.compile(r"^(Absolute|Barometric) pressure$"))
+    expect(page.locator('[data-rain-label]')).to_have_text("Recorded rain today")
+    expect(page.locator('[data-station-history="ecowitt"]')).to_be_visible()
+    expect(page.locator('[data-station-history="acurite_usb"]')).to_be_visible()
     other = page.context.new_page()
     other.route("https://embed.windy.com/**", lambda route: route.abort())
     other.goto(f"{base_url}/?station=ecowitt", wait_until="domcontentloaded")
@@ -1212,7 +1278,7 @@ def verify_station_connections(page: Page, base_url: str) -> None:
     page.locator("[data-station-picker]").select_option("wmr100_usb")
     page.wait_for_url("**/?station=wmr100_usb")
     expect(page.locator('[data-reading-field="temperature"]')).to_have_text("58.1")
-    expect(page.locator('a[href="/export?format=csv&station=wmr100_usb"]')).to_have_count(1)
+    expect(page.locator('[data-station-history="wmr100_usb"]')).to_be_visible()
     page.locator("[data-open-settings]").first.click()
     page.locator('[data-settings-pane="station"]').click()
     oregon.locator("summary").click()
@@ -1222,7 +1288,9 @@ def verify_station_connections(page: Page, base_url: str) -> None:
     page.locator("[data-station-picker]").select_option("davis_vue")
     page.wait_for_url("**/?station=davis_vue")
     expect(page.locator('[data-reading-field="temperature"]')).to_have_text("64.2")
-    expect(page.locator('a[href="/export?format=csv&station=davis_vue"]')).to_have_count(1)
+    expect(page.locator('[data-pressure-label]')).to_have_text("Pressure")
+    expect(page.locator('[data-rain-label]')).to_have_text("Rain today")
+    expect(page.locator('[data-station-history="davis_vue"]')).to_be_visible()
     page.locator("[data-open-settings]").first.click()
     page.locator('[data-settings-pane="station"]').click()
     davis.locator("summary").click()
@@ -1235,7 +1303,15 @@ def verify_station_connections(page: Page, base_url: str) -> None:
     page.locator("[data-close-settings]").first.click()
     expect(picker.locator('option[value="davis_vue"]')).to_be_disabled()
     expect(picker).to_have_value("davis_vue")
+    expect(page.locator('[data-station-history="davis_vue"]')).to_be_hidden()
+    expect(page.locator('[data-station-history="ecowitt"]')).to_be_visible()
     expect(page.locator('[data-reading-field="temperature"]')).to_have_text("64.2")
+    page.locator("[data-open-settings]").first.click()
+    page.locator('[data-settings-pane="data"]').click()
+    page.locator('[data-export-station]').select_option("acurite_usb")
+    expect(page.locator('[data-export-format="csv"]')).to_have_attribute("href", "/export?format=csv&station=acurite_usb")
+    expect(picker).to_have_value("davis_vue")
+    page.locator("[data-close-settings]").first.click()
     picker.select_option("ecowitt")
     page.wait_for_url("**/?station=ecowitt")
     other.close()
@@ -1511,12 +1587,13 @@ def verify_station_footer(page: Page, base_url: str) -> None:
     # Keep the footer exercise away from the independent hourly forecast reload.
     page.clock.install(time=datetime(2026, 10, 28, 12, 5, tzinfo=timezone.utc))
     page.goto(base_url, wait_until="domcontentloaded")
-    page.route("**/api/readings/current*", lambda route: route.fulfill(json={
+    reading_payload = {
         "reading": {"timestamp": "2026-10-28T12:05:00", "temperature": 20, "feels_like": 20, "wind_chill": 6.2},
         "latest_observation_time": "Oct 28, 2026 · 6:05 AM",
         "display_units": {"temperature": "°F", "feels_like": "°F", "wind_chill": "°F"},
         "poll_interval_seconds": 300,
-    }))
+    }
+    page.route("**/api/readings/current*", lambda route: route.fulfill(json=reading_payload))
     page.clock.fast_forward(301_000)
     sky = page.locator("[data-reading-sky]")
     expect(sky).to_have_attribute("data-reading-sky", "night")
@@ -1532,7 +1609,7 @@ def verify_station_footer(page: Page, base_url: str) -> None:
     expect(footer.locator(".battery-status > span").first).to_have_text("Battery Status")
     expect(footer.locator("[data-battery-label]:has(+ .battery-icon)")).to_have_text("Ok")
     expect(footer.locator(".battery-icon")).to_have_css("color", "rgb(39, 156, 72)")
-    online = page.locator("[data-sensor-online-status]")
+    online = page.locator('[data-station-history="ecowitt"] [data-sensor-online-status]')
     dot = online.locator(".status-dot")
     expect(online).to_have_attribute("title", "Online")
     expect(dot).to_have_css("background-color", "rgb(39, 156, 72)")
@@ -1566,6 +1643,21 @@ def verify_station_footer(page: Page, base_url: str) -> None:
         expect(footer.locator("[data-battery-label]")).to_have_text(label)
         colors = {"OK": "rgb(39, 156, 72)", "LOW": "rgb(211, 47, 47)", "UNKNOWN": "rgb(128, 128, 128)"}
         expect(footer.locator(".battery-icon")).to_have_css("color", colors[battery])
+    warning = page.locator("[data-heat-warning]")
+    expect(warning).to_be_hidden()
+    reading_payload["heat_warning"] = {
+        "heat_index": 110.2, "unit": "°F", "expires": "2026-10-28T12:36:00+00:00",
+    }
+    page.clock.fast_forward(301_000)
+    expect(warning).to_be_visible()
+    expect(warning).to_contain_text("Station heat index 110.2°F")
+    for width in (1440, 320):
+        page.set_viewport_size({"width": width, "height": 900})
+        assert warning.evaluate(
+            "node => node.getBoundingClientRect().right <= node.closest('.readings-panel').getBoundingClientRect().right"
+        )
+    page.clock.fast_forward(61_000)
+    expect(warning).to_be_hidden()
 
 
 def main() -> None:

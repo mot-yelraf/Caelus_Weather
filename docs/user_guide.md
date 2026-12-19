@@ -23,7 +23,7 @@ The top of the dashboard shows the station name, the time of the last stored obs
 
 ## Station selection
 
-The station selector lists **Ecowitt**, **Universal Weather Node**, **AcuRite**, **Oregon Scientific**, and **Davis Vantage Vue**. Enable a station in **Settings → Station** to select it. After setup, Universal Weather Node appears as **UWN-xxxxxx**, using the last six characters of the UUID saved by Caelus. Each station has separate current readings, graphs, and exports. If you disable the station you are viewing, its saved readings stay visible until you choose another station.
+The station selector lists **Ecowitt**, **Universal Weather Node**, **AcuRite**, **Oregon Scientific**, and **Davis Vantage Vue**. Enable a station in **Settings → Station** to select it. After setup, Universal Weather Node appears as **UWN-xxxxxx**, using the last six characters of the UUID saved by Caelus. Each enabled station has its own 24-hour metrics section. The selector changes only the **Current Readings** tile. If you disable the station selected in that tile, it shows the last saved reading until you choose another station.
 Connections may run simultaneously. Location, forecast, appearance, and
 retention settings are shared. Each browser tab keeps its station in the URL.
 
@@ -246,8 +246,9 @@ answers. Indoor readings and pressure can remain available during an RF outage.
 
 Connections can run at the same time. Saving one does not submit unsaved
 changes in another. A failed fetch does not erase the station's last stored
-observation; check its status and observation time for freshness. Each station's
-current readings, graphs, and downloads follow the dashboard's station selector.
+observation. Check the status in each metrics section and the observation time
+in Current Readings for freshness. Choose a station inside **Caelus Graphum**
+for a graph or under **Settings → Data** for a download.
 
 ### Forecast
 

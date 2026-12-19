@@ -12,7 +12,9 @@ For illustrated setup and operating instructions, see the
 
 - FastAPI backend with server-rendered templates
 - Separate Ecowitt, Universal Weather Node, AcuRite, Oregon Scientific, and Davis Vue station connections, dashboard selection, history,
-  graphs, and exports; all can collect at the same time
+  graphs, and exports. The dashboard shows a separate 24-hour metrics section
+  for every enabled station. The selector in Current Readings changes that tile,
+  and Graphum and downloads have their own station selectors.
 - AcuRite PC Connect live USB reports on Raspberry Pi/Linux, macOS,
   and Windows, with USB libraries included in the standard install, platform-specific
   access setup, bounded sampling, RF freshness checks, and rolling-counter rain
@@ -35,6 +37,9 @@ For illustrated setup and operating instructions, see the
   existing heat-index column, using the NWS Rothfusz formula and humidity
   adjustments when temperature is at least 80°F and the NWS screening value
   reaches 80°F; otherwise NULL. It is available in history graphs and exports.
+  Current Readings shows a local **Heat Warning** when the selected station’s
+  fresh observations produce a Heat Index of at least 103°F (39.4°C), the start
+  of the NWS Danger range for shaded conditions. [NWS Heat Index](https://www.weather.gov/ama/heatindex)
 - The forecast headline and icon follow the current forecast period, including
   day and night artwork. Hourly forecasts include Feels Like and Wind Chill calculated from each
   provider's predicted conditions. Daily cards show ranges of valid calculated
@@ -79,8 +84,8 @@ For illustrated setup and operating instructions, see the
 - Automatic IP-based coordinate/timezone detection with Astral sunrise and
   sunset calculations
 - Selectable MET Norway, Open-Meteo, or US National Weather Service forecasts
-- With US NWS selected at a US location, active NWS weather alerts rated Severe
-  or Extreme replace today’s summary with the official headline, affected area,
+- With US NWS selected at a US location, active Frost Advisories and weather
+  alerts rated Severe or Extreme replace today’s summary with the official headline, affected area,
   validity times, description, and instructions. Alerts are checked every minute
   using the station coordinates; hourly and six-day forecasts remain available.
   Today’s summary returns when alerts expire or NWS removes them. During outages,
@@ -91,7 +96,12 @@ For illustrated setup and operating instructions, see the
   The 24-hour carousel shows temperature, RH, wind and rain/snow chance.
 - Six-day forecast details with daily condition summaries, dual-unit
   temperatures and wind, humidity ranges, and precipitation outlook
-- Forecast-derived irrigation, frost, and outdoor-work decisions
+- **Frost Warning** appears beside Wind Chill for an active NWS Frost Advisory
+  or when fresh forecasts in the next 24 hours indicate a surface needs
+  3°C (5.4°F) of cooling or less for frost. The calculation uses forecast air
+  temperature and relative humidity to estimate the surface frost threshold.
+  Clear, calm nights can favor that cooling. Missing or stale forecasts may
+  leave frost risk unknown. [Humidity equations](https://www.npl.co.uk/resources/q-a/dew-point-and-relative-humidity) · [NWS frost guidance](https://www.weather.gov/rlx/frost-freeze-information)
 - Time-based CSV / JSON export and retention settings
 - Four built-in scene themes plus device-persistent custom themes created from
   local images and accessible color palettes. Each theme pairs light and tinted
