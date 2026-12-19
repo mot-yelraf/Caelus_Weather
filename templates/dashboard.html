@@ -15,14 +15,16 @@
     <script src="/static/dashboard.js?v={{ version }}" defer></script>
   </head>
   {% set active_metric_display = station_metric_display[metric_station_key] %}
-  <body class="{% if settings.theme.startswith('custom:') %}theme-custom{% else %}theme-{{ settings.theme }}{% endif %}" data-theme-selection="{{ settings.theme }}" data-metric-tile-style="{{ active_metric_display.tile_style }}" data-station-timezone="{{ settings.timezone }}" data-station-key="{{ active_station | default('') }}" data-poll-interval-seconds="{{ station_interval | default(settings.poll_interval_seconds) }}"{% if active_theme_style %} style="{{ active_theme_style }}"{% endif %}>
+  <body class="{% if settings.theme.startswith('custom:') %}theme-custom{% else %}theme-{{ settings.theme }}{% endif %}" data-theme-selection="{{ settings.theme }}" data-station-timezone="{{ settings.timezone }}" data-station-key="{{ active_station | default('') }}" data-poll-interval-seconds="{{ station_interval | default(settings.poll_interval_seconds) }}"{% if active_theme_style %} style="{{ active_theme_style }}"{% endif %}>
     {% macro reading(value, suffix='') -%}{{ locale.number(value) if value is not none else '—' }}{{ suffix if value is not none else '' }}{%- endmacro %}
     {% macro metric_arrangement_icon(size) -%}
       <svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M3 12h18M9 6l3-3 3 3m-6 12 3 3 3-3M6 9l-3 3 3 3m12-6 3 3-3 3"/></svg>
     {%- endmacro %}
     {% set metric_display = settings.unit_system == 'metric' %}
-    {% set absolute_usb = active_station in ('acurite_usb', 'wmr100_usb') and settings.altitude_m is none %}
-    {% set pressure_field = ('absolute_pressure' if active_station == 'wmr100_usb' else 'indoor_absolute_pressure') if absolute_usb else 'pressure' %}
+    {% set temperature_unit = '°C' if metric_display else '°F' %}
+    {% set severe_alerts = forecast.get('alerts', []) if settings.forecast_provider == 'us' else [] %}
+    {% set nws_frost = severe_alerts | selectattr('event', 'equalto', 'Frost Advisory') | first %}
+    {% set frost = forecast.get('frost', {}) %}
     <div class="world-scene" aria-hidden="true"><span class="scene-sun"></span><span class="scene-ridge scene-ridge-far"></span><span class="scene-ridge scene-ridge-near"></span></div>
 
     <header class="site-header">
@@ -92,14 +94,30 @@
             <dl class="derived-temperatures">
               <div title="{{ t('Apparent temperature from temperature, humidity and wind in the shade') }}"><dt>{{ t('Feels Like') }}</dt><dd data-reading-field="feels_like" data-reading-suffix=" {{ display_units.feels_like }}">{{ reading(latest.get('feels_like'), ' ' ~ display_units.feels_like) }}</dd></div>
               <div title="{{ t('Calculated at 50°F (10°C) or below with wind above 3 mph (4.8 km/h); otherwise unavailable') }}"><dt>{{ t('Wind Chill') }}</dt><dd data-reading-field="wind_chill" data-reading-suffix=" {{ display_units.wind_chill }}">{{ reading(latest.get('wind_chill'), ' ' ~ display_units.wind_chill) }}</dd></div>
+              <div class="thermal-warning" data-frost-warning data-unit="{{ temperature_unit }}" aria-live="polite"{% if not nws_frost and frost.get('status') != 'possible' %} hidden{% endif %}>
+                <dt>{{ t('Frost Warning') }}</dt>
+                <dd data-frost-detail>
+                  {% if nws_frost %}{{ t('NWS Frost Advisory') }}
+                  {% elif frost.get('status') == 'possible' %}
+                    {% set cooling = frost.cooling_needed_c %}
+                    {% set degrees = (cooling if metric_display else cooling * 1.8) | round(1) %}
+                    {{ t('No cooling needed') if cooling <= 0 else t('{degrees} cooling needed', degrees=locale.number(degrees | int if degrees == degrees | int else degrees) ~ temperature_unit) }}
+                  {% endif %}
+                </dd>
+                <dd><time data-frost-time{% if frost.get('status') != 'possible' or nws_frost %} hidden{% else %} datetime="{{ frost.time }}"{% endif %}></time></dd>
+              </div>
+              <div class="thermal-warning" data-heat-warning aria-live="polite"{% if heat_warning %} data-expires="{{ heat_warning.expires }}"{% else %} hidden{% endif %}>
+                <dt>{{ t('Heat Warning') }}</dt>
+                <dd data-heat-warning-detail>{% if heat_warning %}{{ t('Station heat index {value}', value=locale.number(heat_warning.heat_index) ~ heat_warning.unit) }}{% endif %}</dd>
+              </div>
             </dl>
           </div></div>
           <div class="current-reading-list">
             <div><span>{{ t('Humidity') }}</span><strong data-reading-field="humidity" data-reading-suffix="%">{{ reading(latest.get('humidity'), '%') }}</strong></div>
-            <div><span>{{ t('Absolute pressure' if absolute_usb else ('Barometric pressure' if active_station in ('acurite_usb', 'wmr100_usb') else 'Pressure')) }}</span><strong data-reading-field="{{ pressure_field }}" data-reading-suffix=" {{ display_units[pressure_field] }}">{{ reading(latest.get(pressure_field), ' ' ~ display_units[pressure_field]) }}</strong></div>
+            <div><span data-pressure-label>{{ t(pressure_label) }}</span><strong data-reading-field="{{ pressure_field }}" data-reading-suffix=" {{ display_units[pressure_field] }}" data-current-pressure>{{ reading(latest.get(pressure_field), ' ' ~ display_units[pressure_field]) }}</strong></div>
             <div><span>{{ t('Wind') }}</span><strong data-reading-field="wind_speed" data-reading-suffix=" {{ display_units.wind_speed }}">{{ reading(latest.get('wind_speed'), ' ' ~ display_units.wind_speed) }}</strong></div>
             <div><span>{{ t('Gust') }}</span><strong data-reading-field="wind_gust" data-reading-suffix=" {{ display_units.wind_gust }}">{{ reading(latest.get('wind_gust'), ' ' ~ display_units.wind_gust) }}</strong></div>
-            <div><span>{{ t('Recorded rain today' if active_station in ('acurite_usb', 'wmr100_usb') else 'Rain today') }}</span><strong data-reading-field="rain_total" data-reading-suffix=" {{ display_units.rain_total }}">{{ reading(latest.get('rain_total'), ' ' ~ display_units.rain_total) }}</strong></div>
+            <div><span data-rain-label>{{ t(rain_label) }}</span><strong data-reading-field="rain_total" data-reading-suffix=" {{ display_units.rain_total }}">{{ reading(latest.get('rain_total'), ' ' ~ display_units.rain_total) }}</strong></div>
             <div><span>{{ t('UV / Solar') }}</span><strong><span data-reading-field="uv">{{ reading(latest.get('uv')) }}</span> · <span data-reading-field="solar_radiation">{{ reading(latest.get('solar_radiation')) }}</span></strong></div>
           </div>
           <footer class="readings-footer" aria-live="polite">
@@ -121,9 +139,7 @@
         </article>
 
         <article class="glass-card forecast-panel" data-forecast-provider="{{ settings.forecast_provider }}" data-timezone="{{ settings.timezone }}">
-          {% set severe_alerts = forecast.get('alerts', []) if settings.forecast_provider == 'us' else [] %}
-          {% set temperature_unit = '°C' if metric_display else '°F' %}
-          <script type="application/json" id="nwsAlertData">{{ {'alerts': severe_alerts, 'alerts_stale': forecast.get('alerts_stale', false)} | tojson }}</script>
+          <script type="application/json" id="nwsAlertData">{{ {'alerts': severe_alerts, 'alerts_stale': forecast.get('alerts_stale', false), 'frost': frost} | tojson }}</script>
           <section data-severe-weather aria-live="polite" aria-label="{{ t('Severe weather notification') }}"{% if not severe_alerts %} hidden{% endif %}>
             {% include 'severe_weather.html' %}
           </section>
@@ -300,22 +316,27 @@
 
       </section>
 
-      <section class="weather-history" id="weather-history" aria-labelledby="weatherHistoryTitle" data-weather-history data-timezone="{{ settings.timezone }}">
+      <p class="metric-loading" data-no-station-history{% if not available_stations or available_stations | selectattr('enabled') | first %} hidden{% endif %}>{{ t('Enable a weather station in Settings to show its readings.') }}</p>
+      {% for item in available_stations or [{'key': '', 'name': '', 'enabled': true, 'poll_interval_seconds': station_interval}] %}
+      {% set title_id = 'weatherHistoryTitle' ~ ('-' ~ item.key if item.key else '') %}
+      {% set grid_id = 'weatherMetricGrid' ~ ('-' ~ item.key if item.key else '') %}
+      <section class="weather-history" aria-labelledby="{{ title_id }}" data-station-history="{{ item.key }}" data-poll-interval-seconds="{{ item.poll_interval_seconds }}" data-metric-tile-style="{{ station_metric_display[item.key or metric_station_key].tile_style }}"{% if not item.enabled %} hidden{% endif %}>
         <div class="weather-history-heading">
           <div>
             <p class="eyebrow">{{ t('Weather station history') }}</p>
             <div class="weather-history-title-row">
-              <button class="metric-history-control" type="button" data-toggle-weather-metrics aria-expanded="false" aria-controls="weatherMetricGrid" aria-label="{{ t('Show all weather sensor metrics') }}" hidden><span aria-hidden="true">▶</span></button>
+              <button class="metric-history-control" type="button" data-toggle-weather-metrics aria-expanded="false" aria-controls="{{ grid_id }}" aria-label="{{ t('Show all weather sensor metrics') }}" hidden><span aria-hidden="true">▶</span></button>
               <span class="sensor-online-status" data-sensor-online-status role="status" title="{{ t('Checking') }}"><span class="status-dot" aria-hidden="true"></span><span class="visually-hidden" data-sensor-online-label>{{ t('Checking') }}</span></span>
-              <h2 id="weatherHistoryTitle">{% if active_station %}{{ t('{station} · 24-hour sensor metrics', station=t(active_station_name)) }}{% else %}{{ t('24-hour sensor metrics') }}{% endif %}</h2>
+              <h2 id="{{ title_id }}" data-history-title>{% if item.name %}{{ t('{station} · 24-hour sensor metrics', station=item.name) }}{% else %}{{ t('24-hour sensor metrics') }}{% endif %}</h2>
               <button class="metric-history-control" type="button" data-open-metric-arrangement aria-haspopup="dialog" aria-controls="settingsDialog" aria-label="{{ t('Rearrange metric tiles') }}" title="{{ t('Rearrange metric tiles') }}">{{ metric_arrangement_icon(18) }}</button>
             </div>
           </div>
         </div>
-        <div class="weather-metric-grid" id="weatherMetricGrid" data-weather-metric-grid aria-live="polite">
+        <div class="weather-metric-grid" id="{{ grid_id }}" data-weather-metric-grid aria-live="polite">
           <p class="metric-loading">{{ t('Loading 24-hour weather sensor history…') }}</p>
         </div>
       </section>
+      {% endfor %}
 
     </main>
 
@@ -325,7 +346,9 @@
         <header class="graph-dialog-header"><div><h2 id="graphDialogTitle">Caelus Graphum</h2></div><button type="button" data-close-graph aria-label="{{ t('Close Caelus Graphum') }}">×</button></header>
         <div class="graph-workspace">
           <aside class="graph-controls" aria-label="{{ t('Graph controls') }}">
-            <section class="graph-range-control" aria-labelledby="graphRangeTitle"><h3 id="graphRangeTitle">{{ t('Time range') }}</h3><div class="graph-range-grid">{% for hours, label in [(1,'1hr'),(6,'6hr'),(12,'12hr'),(24,'24hr'),(72,'3 Day'),(168,'7 Day'),(336,'14 Day'),(696,'29 Day'),(2160,'90 Day'),(8760,'1 Year')] %}<button type="button" data-graph-hours="{{ hours }}" aria-pressed="{{ 'true' if hours == 24 else 'false' }}">{{ t(label) }}</button>{% endfor %}</div>
+            <section class="graph-range-control" aria-labelledby="graphRangeTitle">
+              {% if available_stations %}<label class="field graph-station-field"><span>{{ t('Weather station') }}</span><select data-graph-station>{% for item in available_stations %}<option value="{{ item.key }}"{% if item.key == history_station %} selected{% endif %}>{{ item.name }}</option>{% endfor %}</select></label>{% endif %}
+              <h3 id="graphRangeTitle">{{ t('Time range') }}</h3><div class="graph-range-grid">{% for hours, label in [(1,'1hr'),(6,'6hr'),(12,'12hr'),(24,'24hr'),(72,'3 Day'),(168,'7 Day'),(336,'14 Day'),(696,'29 Day'),(2160,'90 Day'),(8760,'1 Year')] %}<button type="button" data-graph-hours="{{ hours }}" aria-pressed="{{ 'true' if hours == 24 else 'false' }}">{{ t(label) }}</button>{% endfor %}</div>
               <details class="graph-custom-range"><summary>{{ t('Custom dates') }}</summary>
                 <form data-graph-custom-dates>
                   <label class="field"><span>{{ t('Start date') }}</span><input type="date" name="start_date" required></label>
@@ -498,7 +521,7 @@
                         <label class="field"><span>{{ t('Station') }}</span><select data-metric-display-station{% if not enabled_stations %} disabled{% endif %}>
                           <option value="" disabled hidden{% if not enabled_stations %} selected{% endif %}>{{ t('No enabled stations') }}</option>
                           {% for item in available_stations %}
-                            <option value="{{ item.key }}"{% if not item.enabled %} disabled{% elif item.key == active_station %} selected{% endif %}>{{ item.name }}</option>
+                            <option value="{{ item.key }}"{% if not item.enabled %} disabled{% elif item.key == metric_station_key %} selected{% endif %}>{{ item.name }}</option>
                           {% endfor %}
                         </select></label>
                         <label class="field"><span>{{ t('All metrics') }}</span><select data-all-metric-styles disabled><option value="">{{ t('Mixed') }}</option><option value="graph24hr">{{ t('24Hr Graph') }}</option><option value="graph6hr">{{ t('6Hr Graph') }}</option><option value="gauge">{{ t('Gauge') }}</option></select></label>
@@ -544,7 +567,7 @@
                 <div class="pane-actions"><button type="button" data-save-pane="appearance">{{ t('Save Appearance') }}</button></div>
               </div>
             </section>
-            <section class="settings-pane" data-pane="data" hidden><div class="pane-heading"><div><h3>{{ t('History') }}</h3></div></div><div class="field-grid"><label class="field"><span>{{ t('Retention') }}</span><div class="input-unit"><input type="number" name="retention_days" min="30" max="366" value="{{ settings.retention_days }}" required /><em>{{ t('days') }}</em></div></label><div class="field"><span>{{ t('Download Data') }}</span><div class="data-actions"><a class="button-secondary" href="/export?format=csv{% if active_station %}&amp;station={{ active_station }}{% endif %}">{{ t('Download CSV') }}</a><a class="button-secondary" href="/export?format=json{% if active_station %}&amp;station={{ active_station }}{% endif %}">{{ t('Download JSON') }}</a></div></div>
+            <section class="settings-pane" data-pane="data" hidden><div class="pane-heading"><div><h3>{{ t('History') }}</h3></div></div><div class="field-grid"><label class="field"><span>{{ t('Retention') }}</span><div class="input-unit"><input type="number" name="retention_days" min="30" max="366" value="{{ settings.retention_days }}" required /><em>{{ t('days') }}</em></div></label><div class="field"><span>{{ t('Download Data') }}</span>{% if available_stations %}<select data-export-station aria-label="{{ t('Weather station') }}">{% for item in available_stations %}<option value="{{ item.key }}"{% if item.key == history_station %} selected{% endif %}>{{ item.name }}</option>{% endfor %}</select>{% endif %}<div class="data-actions"><a class="button-secondary" data-export-format="csv" href="/export?format=csv{% if history_station %}&amp;station={{ history_station }}{% endif %}">{{ t('Download CSV') }}</a><a class="button-secondary" data-export-format="json" href="/export?format=json{% if history_station %}&amp;station={{ history_station }}{% endif %}">{{ t('Download JSON') }}</a></div></div>
               <div class="archive-settings-column">
                 <label class="toggle-field"><input type="checkbox" name="auto_archive"{% if settings.auto_archive %} checked{% endif %}><span class="toggle-track" aria-hidden="true"></span><span><strong>{{ t('Auto-archive readings') }}</strong><small>{{ t('Save daily files locally and combine them into one weekly file at the end of Sunday.') }}</small></span></label>
                 {% if archive_directory %}<div class="field"><span>{{ t('Archive folder') }}</span><code class="archive-directory">{{ archive_directory }}</code><small data-archive-status aria-live="polite"></small></div>{% endif %}

@@ -192,6 +192,27 @@ def calculate_wind_chill(temperature_f: Any, wind_mph: Any) -> float | None:
     return chill if math.isfinite(chill) else None
 
 
+def current_heat_warning(
+    reading: dict[str, Any], now: datetime, poll_interval_seconds: int, unit_system: str,
+) -> dict[str, Any] | None:
+    """Return the station heat index and expiry while a recent reading is in the NWS Danger range or higher."""
+    observed = _timestamp(reading.get("timestamp"))
+    if observed is None:
+        return None
+    observed = observed.replace(tzinfo=timezone.utc)
+    expires = observed + timedelta(seconds=2 * poll_interval_seconds)
+    if not observed <= now < expires:
+        return None
+    index = calculate_heat_index(reading.get("temperature"), reading.get("humidity"))
+    if index is None or index < 103:
+        return None
+    return {
+        "heat_index": round(convert_value("heat_index", index, unit_system, "auto"), 1),
+        "unit": display_unit_for("heat_index", unit_system, "auto"),
+        "expires": expires.isoformat(),
+    }
+
+
 def _sample_series(
     series: list[dict[str, Any]], limit: int = 289, *, value_key: str = "value"
 ) -> list[dict[str, Any]]:

@@ -366,12 +366,17 @@ def test_current_reading_api_uses_configured_refresh_interval() -> None:
             "temperature": 71.5,
         },
         "latest_observation_time": "Aug 12, 2026 · 6:35 AM",
+        "heat_warning": None,
         "poll_interval_seconds": 120,
+        "pressure_field": "pressure",
+        "pressure_label": "Pressure",
+        "rain_label": "Rain today",
         "display_units": {
             "temperature": "°F",
             "feels_like": "°F",
             "wind_chill": "°F",
             "pressure": "inHg",
+            "absolute_pressure": "inHg",
             "indoor_absolute_pressure": "inHg",
             "wind_speed": "mph",
             "wind_gust": "mph",
@@ -400,10 +405,10 @@ def test_dashboard_refresh_timers_follow_station_and_forecast_contract() -> None
     root = Path(__file__).resolve().parents[1]
     script = (root / "static" / "dashboard.js").read_text(encoding="utf-8")
 
-    assert 'fetch(stationUrl("/api/readings/current"), {cache: "no-store"})' in script
-    assert 'fetch(stationUrl("/api/station/status"), {cache: "no-store"})' in script
-    assert 'label.textContent = online ? t("Online")' in script
-    assert "window.setInterval(refreshEcowittDashboard, safeSeconds * 1000)" in script
+    assert 'fetch(stationUrl("/api/readings/current", key), {cache: "no-store"})' in script
+    assert 'fetch(stationUrl("/api/station/status", key), {cache: "no-store"})' in script
+    assert 'indicatorLabel.textContent = online ? t("Online")' in script
+    assert "window.setInterval(refreshStationDashboard, safeSeconds * 1000)" in script
     assert 'fetch("/api/forecast?force=true", {cache: "no-store"})' in script
     assert "nextHour.setMinutes(60, 1, 0)" in script
     assert "document.hidden || dashboardEditingIsActive()" in script
@@ -517,7 +522,7 @@ def test_dashboard_includes_scene_themes_settings_modal_and_lunar_cycle() -> Non
     assert "data-windy-guard" in response.text
     assert "Click to interact with map" in response.text
     assert "overlay=radar" in response.text
-    assert "data-weather-history" in response.text
+    assert "data-station-history" in response.text
     assert "24-hour sensor metrics" in response.text
     assert "data-sensor-online-status" in response.text
     assert "data-sensor-online-label" in response.text
@@ -1062,7 +1067,7 @@ def test_map_interaction_gate_and_metric_graph_contract() -> None:
     assert 'windyGuard.addEventListener("click"' in script
     assert 'windyInteraction.addEventListener("mouseleave"' in script
     assert 'event.key === "Escape"' in script
-    assert 'fetch(stationUrl("/api/metrics/24h")' in script
+    assert 'fetch(stationUrl("/api/metrics/24h", key)' in script
     assert "function drawMetricGraph(" in script
     assert "const height = 230;" in script
     assert ".weather-metric-graph { display: block; width: 100%; height: 230px;" in css
@@ -1121,7 +1126,7 @@ def test_full_screen_graph_enforces_four_metric_axes_contract() -> None:
     assert 'data-graph-custom-dates' in template
     assert "let fullGraphRequestSequence = 0;" in script
     assert "requestSequence !== fullGraphRequestSequence" in script
-    assert "if (graphDialog?.open && renderedGraphPayload)" in script
+    assert 'if (graphDialog?.open && (graphStation?.value || "") === key && renderedGraphPayload)' in script
     assert "renderSelectedFullGraph({silent: true})" in script
     assert "data-close-graph" in (root / "templates" / "dashboard.html").read_text(encoding="utf-8")
     assert "data-render-graph" not in (root / "templates" / "dashboard.html").read_text(encoding="utf-8")
@@ -1422,6 +1427,63 @@ def test_derived_temperatures_render_and_refresh(system, expected_feels, expecte
     assert payload['reading']['wind_chill'] == expected_chill
     assert payload['display_units']['feels_like'] == unit
     assert payload['display_units']['wind_chill'] == unit
+
+
+def test_current_readings_select_enabled_station_and_isolate_heat_warning():
+    from types import SimpleNamespace
+
+    from caelus.stations import StationRuntime
+
+    app = make_app()
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    hot = {'timestamp': now.isoformat(), 'temperature': 94, 'humidity': 60, 'feels_like': 104}
+    cool = {'timestamp': now.isoformat(), 'temperature': 39, 'wind_chill': 30, 'feels_like': 36}
+    app.state.stations = {
+        key: StationRuntime(
+            key, key, SimpleNamespace(status=lambda enabled=enabled: {
+                'enabled': enabled, 'observation_fresh': enabled,
+            }, capabilities=lambda: ()), SimpleNamespace(get_latest=lambda reading=reading: reading), app.state.poller,
+        )
+        for key, enabled, reading in (
+            ('ecowitt', False, hot), ('davis_vue', True, hot), ('acurite_usb', True, cool),
+        )
+    }
+    client = TestClient(app)
+    dashboard = client.get('/').text
+    assert 'value="ecowitt" disabled' in dashboard
+    assert 'value="davis_vue" selected' in dashboard
+    def sections(html):
+        return {
+            key: ' hidden' not in attributes
+            for key, attributes in re.findall(r'<section[^>]*data-station-history="([^"]+)"([^>]*)>', html)
+        }
+
+    enabled_histories = {'ecowitt': False, 'davis_vue': True, 'acurite_usb': True}
+    assert sections(dashboard) == enabled_histories
+    assert 'Station heat index 110.2°F' in dashboard
+    assert '104.0 °F</dd>' in dashboard
+    dashboard = client.get('/?station=acurite_usb').text
+    assert re.search(r'data-station-picker[^>]*>.*?value="acurite_usb" selected', dashboard, re.S)
+    assert sections(dashboard) == enabled_histories
+    assert re.search(r'data-graph-station[^>]*>.*?value="davis_vue" selected', dashboard, re.S)
+    assert 'href="/export?format=csv&amp;station=davis_vue"' in dashboard
+    assert '30.0 °F</dd>' in dashboard
+    assert 'data-heat-warning aria-live="polite" hidden' in dashboard
+    assert client.get('/api/readings/current?station=acurite_usb').json()['heat_warning'] is None
+    assert client.get('/api/readings/current?station=ecowitt').json()['heat_warning'] is None
+
+    app.state.settings.unit_system = 'metric'
+    payload = client.get('/api/readings/current?station=davis_vue').json()
+    assert payload['heat_warning']['heat_index'] == 43.4
+    assert payload['heat_warning']['unit'] == '°C'
+
+    hot.update(temperature=90, humidity=55)
+    assert client.get('/api/readings/current?station=davis_vue').json()['heat_warning'] is None
+    hot['temperature'] = 94
+    hot['humidity'] = None
+    assert client.get('/api/readings/current?station=davis_vue').json()['heat_warning'] is None
+    hot.update(humidity=60, timestamp=(now - timedelta(days=1)).isoformat())
+    assert client.get('/api/readings/current?station=davis_vue').json()['heat_warning'] is None
 
 
 @pytest.mark.parametrize('unit_system', ['imperial', 'metric'])

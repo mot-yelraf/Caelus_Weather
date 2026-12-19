@@ -59,6 +59,18 @@ def test_extreme_alerts_sort_first():
     ]
 
 
+def test_minor_frost_advisory_is_included_with_severe_alerts():
+    payload = copy.deepcopy(FIXTURE)
+    advisory = copy.deepcopy(payload['features'][0])
+    advisory['properties'].update(severity='Minor', event='Frost Advisory')
+    payload['features'].append(advisory)
+    assert [a['event'] for a in forecast.normalize_nws_alerts(payload, NOW)] == [
+        'Severe Thunderstorm Warning', 'Frost Advisory',
+    ]
+    advisory['properties']['ends'] = NOW.isoformat()
+    assert len(forecast.normalize_nws_alerts(payload, NOW)) == 1
+
+
 class Session:
     def __init__(self):
         self.calls = []
@@ -207,3 +219,30 @@ def test_dashboard_replaces_today_and_escapes_official_text():
     assert client.get('/api/forecast').json()['alerts'] == alerts
     alerts.clear()
     assert 'data-today-forecast hidden' not in client.get('/').text
+
+
+def test_dashboard_renders_frost_warning_for_each_source():
+    app = make_app()
+    app.state.settings.forecast_provider = 'us'
+    payload = {'ok': False, 'provider': 'us', 'hours': [], 'alerts': [], 'frost': {'status': 'unavailable'}}
+
+    class Forecast:
+        def get(self, *args, **kwargs):
+            return payload
+
+    app.state.forecast_service = Forecast()
+    client = TestClient(app)
+    assert 'aria-live="polite" hidden' in client.get('/').text.split('data-frost-warning', 1)[1].split('>', 1)[0]
+    payload['frost'] = {'status': 'possible', 'cooling_needed_c': 2, 'time': NOW.isoformat()}
+    html = client.get('/').text
+    assert html.index('Wind Chill') < html.index('data-frost-warning')
+    assert '3.6°F cooling needed' in html
+    app.state.settings.unit_system = 'metric'
+    assert '2°C cooling needed' in client.get('/').text
+    payload['frost'] = {'status': 'unavailable'}
+    official = copy.deepcopy(FIXTURE)
+    official['features'][0]['properties'].update(severity='Minor', event='Frost Advisory')
+    payload['alerts'] = forecast.normalize_nws_alerts(official, NOW)
+    html = client.get('/').text
+    assert 'NWS Frost Advisory' in html
+    assert 'data-today-forecast hidden' in html

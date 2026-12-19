@@ -32,18 +32,22 @@ function displayClock(value, fallback) {
   const backgroundDialog = document.getElementById("backgroundDialog");
   const backgroundTrigger = document.querySelector("[data-open-background]");
   const body = document.body;
-  const stationKey = body.dataset.stationKey || "";
+  let stationKey = body.dataset.stationKey || "";
   function stationUrl(path, key = stationKey) {
     if (!key) return path;
     return `${path}${path.includes("?") ? "&" : "?"}station=${encodeURIComponent(key)}`;
   }
+  const exportStation = document.querySelector("[data-export-station]");
+  exportStation?.addEventListener("change", () => {
+    document.querySelectorAll("[data-export-format]").forEach((link) => {
+      link.href = stationUrl(`/export?format=${link.dataset.exportFormat}`, exportStation.value);
+    });
+  });
   const stationPicker = document.querySelector("[data-station-picker]");
   stationPicker?.addEventListener("change", () => {
     const selected = stationPicker.selectedOptions[0];
     if (!selected || selected.disabled) return;
-    const url = new URL(window.location.href);
-    url.searchParams.set("station", selected.value);
-    window.location.assign(url);
+    refreshStationDashboard();
   });
 
   document.querySelector("[data-refresh-dashboard]")?.addEventListener("click", (event) => {
@@ -126,11 +130,14 @@ function displayClock(value, fallback) {
   const customThemeProperties = ["--surface-light", "--surface-tint", "--surface-ink", "--surface-muted", "--surface-accent", "--surface-border", "--scene-image", "--scene-position", "--scene-fallback", "--scene-shade", "--scene-vignette", "--accent", "--accent-2", "--line"];
   const tileStyleSelect = metricDisplay.querySelector("[data-metric-tile-style-selector]");
 
-  function applyTileStyle(style) {
-    if (body.dataset.metricTileStyle === style) return;
-    body.dataset.metricTileStyle = style;
-    document.querySelectorAll(".weather-metric-card").forEach((card) => {
-      card.dispatchEvent(new Event("themechange"));
+  function applyTileStyles() {
+    document.querySelectorAll("[data-station-history]").forEach((section) => {
+      const style = metricDisplayFor(section.dataset.stationHistory || dashboardMetricStation).tile_style;
+      if (section.dataset.metricTileStyle === style) return;
+      section.dataset.metricTileStyle = style;
+      section.querySelectorAll(".weather-metric-card").forEach((card) => {
+        card.dispatchEvent(new Event("themechange"));
+      });
     });
   }
 
@@ -182,7 +189,7 @@ function displayClock(value, fallback) {
       select.value = metricStyle(preferences, select.dataset.metricStyleKey);
     });
     updateAllMetricStyles();
-    applyTileStyle(metricDisplayFor(dashboardMetricStation).tile_style);
+    applyTileStyles();
   }
 
   function updateAllMetricStyles() {
@@ -362,7 +369,7 @@ function displayClock(value, fallback) {
   });
   tileStyleSelect.addEventListener("change", () => {
     updateMetricDisplayDraft(metricDisplayStation.value, {tile_style: tileStyleSelect.value});
-    applyTileStyle(metricDisplayFor(dashboardMetricStation).tile_style);
+    applyTileStyles();
   });
   renderMetricDisplayControls();
 
@@ -503,20 +510,20 @@ function displayClock(value, fallback) {
   document.querySelectorAll("[data-open-settings]").forEach((button) => {
     button.addEventListener("click", openSettings);
   });
-  document.querySelector("[data-open-metric-arrangement]")?.addEventListener("click", () => {
-    openSettings();
-    const stationChanged = metricDisplayStation.value !== dashboardMetricStation &&
-      Array.from(metricDisplayStation.options).some((option) => (
-        option.value === dashboardMetricStation && !option.disabled
-      ));
-    if (stationChanged) {
-      metricDisplayStation.value = dashboardMetricStation;
-      if (metricDisplay.open) loadMetricDisplay();
-    }
-    metricDisplay.open = true;
-    const summary = metricDisplay.querySelector("summary");
-    summary.focus({preventScroll: true});
-    summary.scrollIntoView({block: "nearest"});
+  document.querySelectorAll("[data-open-metric-arrangement]").forEach((button) => {
+    button.addEventListener("click", () => {
+      openSettings();
+      const station = button.closest("[data-station-history]").dataset.stationHistory || dashboardMetricStation;
+      if (metricDisplayStation.value !== station &&
+          Array.from(metricDisplayStation.options).some((option) => option.value === station && !option.disabled)) {
+        metricDisplayStation.value = station;
+        if (metricDisplay.open) loadMetricDisplay();
+      }
+      metricDisplay.open = true;
+      const summary = metricDisplay.querySelector("summary");
+      summary.focus({preventScroll: true});
+      summary.scrollIntoView({block: "nearest"});
+    });
   });
   dialog.querySelectorAll("[data-close-settings]").forEach((button) => {
     button.addEventListener("click", () => closeSettings(true));
@@ -1184,7 +1191,7 @@ function displayClock(value, fallback) {
       await refreshStationConnections();
       if (key === stationKey) {
         setDashboardRefreshInterval(payload.poll_interval_seconds);
-        await refreshEcowittDashboard();
+        await refreshStationDashboard();
       }
     } catch (error) {
       showToast(settingsStatus, t(error.message) || t("Station could not be saved."), true);
@@ -1223,6 +1230,7 @@ function displayClock(value, fallback) {
       updateAnnouncementStations(stations);
       stations.forEach((item) => {
         const status = item.status;
+        stationHistories.get(item.key)?.configure(item);
         const option = stationPicker?.querySelector(`option[value="${item.key}"]`);
         if (option) option.disabled = !status.enabled;
         const metricOption = Array.from(metricDisplayStation.options).find((option) => option.value === item.key);
@@ -1230,6 +1238,10 @@ function displayClock(value, fallback) {
         if (item.key === "uwn") {
           if (option) option.textContent = item.name;
           if (metricOption) metricOption.textContent = item.name;
+          for (const select of [graphStation, exportStation]) {
+            const historyOption = select?.querySelector('option[value="uwn"]');
+            if (historyOption) historyOption.textContent = item.name;
+          }
           form.querySelector("[data-uwn-name]").textContent = status.station_id || t("Local HTTP API");
         }
         const target = form.querySelector(`[data-source-status="${item.key}"]`);
@@ -1238,6 +1250,8 @@ function displayClock(value, fallback) {
           (status.observation_fresh ? t("Receiving fresh observations") : status.connected ? t("Connected · waiting for outdoor sensors") : t("Waiting for connection"));
         target.classList.toggle("is-error", Boolean(status.enabled && status.last_error));
       });
+      const emptyHistory = document.querySelector("[data-no-station-history]");
+      if (emptyHistory && stations.length) emptyHistory.hidden = stations.some((item) => item.status.enabled);
       syncMetricDisplayStations();
     } catch (_error) {
       updateAnnouncementStations([]);
@@ -1854,6 +1868,7 @@ function displayClock(value, fallback) {
   }
 
   const graphDialog = document.getElementById("graphDialog");
+  const graphStation = graphDialog?.querySelector("[data-graph-station]");
   const fullScreenGraph = graphDialog?.querySelector("[data-full-screen-graph]");
   const graphMetricInputs = Array.from(graphDialog?.querySelectorAll("[data-graph-metric]") || []);
   const graphRangeButtons = Array.from(graphDialog?.querySelectorAll("[data-graph-hours]") || []);
@@ -1911,6 +1926,12 @@ function displayClock(value, fallback) {
     event.preventDefault();
     selectedGraphDates = Object.fromEntries(new FormData(graphCustomDates));
     graphRangeButtons.forEach((button) => button.setAttribute("aria-pressed", "false"));
+    renderSelectedFullGraph();
+  });
+  graphStation?.addEventListener("change", () => {
+    renderedGraphPayload = null;
+    renderedGraphKeys = [];
+    if (fullScreenGraph) fullScreenGraph.width = fullScreenGraph.width;
     renderSelectedFullGraph();
   });
 
@@ -2142,7 +2163,7 @@ function displayClock(value, fallback) {
     }
     try {
       const params = new URLSearchParams({hours: selectedGraphHours, metrics: selectedKeys.join(","), ...selectedGraphDates});
-      const response = await fetch(stationUrl(`/api/metrics/range?${params}`), {cache: "no-store"});
+      const response = await fetch(stationUrl(`/api/metrics/range?${params}`, graphStation?.value || ""), {cache: "no-store"});
       const payload = await response.json();
       if (!response.ok) throw new Error(t(typeof payload.detail === "string" ? payload.detail : "Graph data is unavailable."));
       if (requestSequence !== fullGraphRequestSequence) return;
@@ -2643,8 +2664,7 @@ function displayClock(value, fallback) {
     }
   }
 
-  function persistMetricCardStyle(key, style) {
-    const station = dashboardMetricStation;
+  function persistMetricCardStyle(station, key, style) {
     const patch = {styles: {[key]: style}};
     updateMetricDisplayDraft(station, patch);
     metricCardSave = metricCardSave.then(async () => {
@@ -2669,7 +2689,7 @@ function displayClock(value, fallback) {
     });
   }
 
-  function createMetricCard(metric, generatedAt, timezoneName) {
+  function createMetricCard(metric, generatedAt, timezoneName, station) {
     const card = document.createElement("article");
     card.className = "glass-card weather-metric-card";
     card.dataset.metricKey = metric.key;
@@ -2704,7 +2724,7 @@ function displayClock(value, fallback) {
     card.append(heading, visual, stats);
 
     const isWindRose = metric.key === "wind_dir" && metric.wind_speed;
-    let displayStyle = metricStyle(metricDisplayFor(dashboardMetricStation), metric.key);
+    let displayStyle = metricStyle(metricDisplayFor(station), metric.key);
 
     function updateStats(displayedMetric, hours) {
       const statsByHours = displayedMetric.stats_by_hours;
@@ -2766,7 +2786,7 @@ function displayClock(value, fallback) {
     function cycleDisplayStyle() {
       displayStyle = displayStyle === "graph24hr" ? "graph6hr" : displayStyle === "graph6hr" ? "gauge" : "graph24hr";
       render();
-      persistMetricCardStyle(metric.key, displayStyle);
+      persistMetricCardStyle(station, metric.key, displayStyle);
     }
 
     card.addEventListener("themechange", render);
@@ -2794,73 +2814,129 @@ function displayClock(value, fallback) {
     return card;
   }
 
-  const weatherHistory = document.getElementById("weather-history");
-  const weatherMetricGrid = weatherHistory?.querySelector("[data-weather-metric-grid]");
-  const expansionToggle = weatherHistory?.querySelector("[data-toggle-weather-metrics]");
-  const legacyExpansionKey = "caelus.weatherMetricsExpanded";
-  const expansionStorageKey = `${legacyExpansionKey}.${dashboardMetricStation}`;
-  let metricsExpanded = false;
-  try {
-    metricsExpanded = (window.localStorage.getItem(expansionStorageKey) ??
-      window.localStorage.getItem(legacyExpansionKey)) === "true";
-  } catch (_error) {
-    // Use the default when browser storage is unavailable.
-  }
-
-  function updateMetricExpansion() {
-    if (!expansionToggle || !weatherMetricGrid) return;
-    const columns = Number(getComputedStyle(weatherMetricGrid).getPropertyValue("--metric-columns"));
-    const cards = weatherMetricGrid.querySelectorAll(".weather-metric-card");
-    cards.forEach((card, index) => {
-      card.hidden = !metricsExpanded && index >= columns;
-    });
-    expansionToggle.hidden = cards.length <= columns;
-    expansionToggle.setAttribute("aria-expanded", String(metricsExpanded));
-    expansionToggle.setAttribute("aria-label", metricsExpanded ? t("Show fewer weather sensor metrics") : t("Show all weather sensor metrics"));
-    expansionToggle.querySelector("span").textContent = metricsExpanded ? "▼" : "▶";
-  }
-
-  expansionToggle?.addEventListener("click", () => {
-    metricsExpanded = !metricsExpanded;
-    updateMetricExpansion();
+  function createStationHistory(section) {
+    const key = section.dataset.stationHistory;
+    const station = key || dashboardMetricStation;
+    const grid = section.querySelector("[data-weather-metric-grid]");
+    const toggle = section.querySelector("[data-toggle-weather-metrics]");
+    const indicator = section.querySelector("[data-sensor-online-status]");
+    const indicatorLabel = indicator.querySelector("[data-sensor-online-label]");
+    const legacyExpansionKey = "caelus.weatherMetricsExpanded";
+    const expansionStorageKey = legacyExpansionKey + "." + station;
+    let expanded = false;
+    let timer;
+    let seconds;
+    let inFlight = false;
     try {
-      window.localStorage.setItem(expansionStorageKey, String(metricsExpanded));
+      expanded = (localStorage.getItem(expansionStorageKey) ?? localStorage.getItem(legacyExpansionKey)) === "true";
     } catch (_error) {
-      // The expansion state still lasts until the page closes.
+      // Use the default when browser storage is unavailable.
     }
-  });
-  window.addEventListener("resize", updateMetricExpansion);
 
-  async function loadWeatherHistory() {
-    if (!weatherMetricGrid) return;
-    try {
-      const response = await fetch(stationUrl("/api/metrics/24h"), {cache: "no-store"});
-      if (!response.ok) throw new Error("history unavailable");
-      const payload = await response.json();
-      const metrics = Array.isArray(payload.metrics) ? payload.metrics : [];
-      weatherMetricGrid.replaceChildren();
-      if (!metrics.length) {
-        const empty = document.createElement("p");
-        empty.className = "metric-loading";
-        empty.textContent = t("No valid sensor readings have been stored in the last 24 hours.");
-        weatherMetricGrid.append(empty);
-        updateMetricExpansion();
-        return;
+    function updateExpansion() {
+      const columns = Number(getComputedStyle(grid).getPropertyValue("--metric-columns"));
+      const cards = grid.querySelectorAll(".weather-metric-card");
+      cards.forEach((card, index) => { card.hidden = !expanded && index >= columns; });
+      toggle.hidden = cards.length <= columns;
+      toggle.setAttribute("aria-expanded", String(expanded));
+      toggle.setAttribute("aria-label", expanded ? t("Show fewer weather sensor metrics") : t("Show all weather sensor metrics"));
+      toggle.querySelector("span").textContent = expanded ? "▼" : "▶";
+    }
+
+    toggle.addEventListener("click", () => {
+      expanded = !expanded;
+      updateExpansion();
+      try {
+        localStorage.setItem(expansionStorageKey, String(expanded));
+      } catch (_error) {
+        // The expansion state still lasts until the page closes.
       }
-      const timezoneName = payload.timezone || weatherHistory.dataset.timezone || "UTC";
-      metrics.forEach((metric) => {
-        weatherMetricGrid.append(createMetricCard({...metric, label: t(metric.label)}, payload.generated_at, timezoneName));
-      });
-    } catch (_error) {
-      const error = document.createElement("p");
-      error.className = "metric-loading metric-error";
-      error.textContent = t("The 24-hour weather history could not be loaded.");
-      weatherMetricGrid.replaceChildren(error);
+    });
+
+    function renderStatus(status) {
+      const online = status.enabled && status.state === "online";
+      indicator.classList.toggle("is-online", Boolean(online));
+      indicatorLabel.textContent = online ? t("Online") : status.state === "offline" ? t("Offline") : t("Standing by");
+      indicator.title = indicatorLabel.textContent;
     }
-    updateMetricExpansion();
+
+    async function refreshStatus() {
+      try {
+        const response = await fetch(stationUrl("/api/station/status", key), {cache: "no-store"});
+        if (!response.ok) throw new Error("station status unavailable");
+        renderStatus(await response.json());
+      } catch (_error) {
+        renderStatus({state: "offline"});
+      }
+    }
+
+    function showHistoryMessage(message, isError = false) {
+      const text = document.createElement("p");
+      text.className = isError ? "metric-loading metric-error" : "metric-loading";
+      text.textContent = t(message);
+      grid.replaceChildren(text);
+    }
+
+    async function loadHistory() {
+      try {
+        const response = await fetch(stationUrl("/api/metrics/24h", key), {cache: "no-store"});
+        if (!response.ok) throw new Error("history unavailable");
+        const payload = await response.json();
+        const timezoneName = payload.timezone || body.dataset.stationTimezone || "UTC";
+        const cards = (payload.metrics || []).map((metric) => (
+          createMetricCard({...metric, label: t(metric.label)}, payload.generated_at, timezoneName, station)
+        ));
+        if (cards.length) grid.replaceChildren(...cards);
+        else showHistoryMessage("No valid sensor readings have been stored in the last 24 hours.");
+      } catch (_error) {
+        showHistoryMessage("The 24-hour weather history could not be loaded.", true);
+      }
+      updateExpansion();
+    }
+
+    async function refresh() {
+      if (document.hidden || section.hidden || inFlight) return;
+      inFlight = true;
+      try {
+        await Promise.all([loadHistory(), refreshStatus()]);
+        if (graphDialog?.open && (graphStation?.value || "") === key && renderedGraphPayload) {
+          await renderSelectedFullGraph({silent: true});
+        }
+      } finally {
+        inFlight = false;
+      }
+    }
+
+    function configure({name, status, poll_interval_seconds: requestedSeconds}) {
+      if (name) {
+        const title = section.querySelector("[data-history-title]");
+        title.textContent = t("{station} · 24-hour sensor metrics", {station: name});
+      }
+      section.hidden = !status.enabled;
+      const interval = Math.min(3600, Math.max(30, Number(requestedSeconds) || 300));
+      if (section.hidden) {
+        window.clearInterval(timer);
+        timer = undefined;
+      } else if (timer === undefined || interval !== seconds) {
+        window.clearInterval(timer);
+        seconds = interval;
+        timer = window.setInterval(refresh, seconds * 1000);
+        refresh();
+      }
+    }
+
+    configure({status: {enabled: !section.hidden}, poll_interval_seconds: section.dataset.pollIntervalSeconds});
+    return {configure, refresh, updateExpansion};
   }
 
-  loadWeatherHistory();
+  const stationHistories = new Map(
+    Array.from(document.querySelectorAll("[data-station-history]"), (section) => (
+      [section.dataset.stationHistory, createStationHistory(section)]
+    ))
+  );
+  window.addEventListener("resize", () => {
+    stationHistories.forEach((history) => history.updateExpansion());
+  });
 
   function renderSensorOnlineStatus(status) {
     const battery = ["OK", "LOW"].includes(status?.station?.battery_status) ? status.station.battery_status : "UNKNOWN";
@@ -2873,26 +2949,34 @@ function displayClock(value, fallback) {
       batteryElement.setAttribute("aria-label", batteryLabel);
       batteryElement.title = batteryLabel;
     }
-    const indicator = document.querySelector("[data-sensor-online-status]");
-    const label = indicator?.querySelector("[data-sensor-online-label]");
-    if (!indicator || !label) return;
-    const online = status?.enabled === true && status?.state === "online";
-    indicator.classList.toggle("is-online", online);
-    label.textContent = online ? t("Online") : status?.state === "offline" ? t("Offline") : t("Standing by");
-    indicator.title = label.textContent;
+
   }
 
-  async function refreshSensorOnlineStatus() {
+  async function refreshSensorOnlineStatus(key = stationKey) {
     try {
-      const response = await fetch(stationUrl("/api/station/status"), {cache: "no-store"});
+      const response = await fetch(stationUrl("/api/station/status", key), {cache: "no-store"});
       if (!response.ok) throw new Error("gateway status unavailable");
-      renderSensorOnlineStatus(await response.json());
+      const status = await response.json();
+      if (stationKey === key) renderSensorOnlineStatus(status);
     } catch (_error) {
-      renderSensorOnlineStatus({state: "offline"});
+      if (stationKey === key) renderSensorOnlineStatus({state: "offline"});
     }
   }
 
   refreshSensorOnlineStatus();
+
+  const heatWarning = document.querySelector("[data-heat-warning]");
+  let heatWarningTimer;
+  function setHeatWarningExpiry(expires) {
+    if (!heatWarning) return;
+    window.clearTimeout(heatWarningTimer);
+    const remaining = Date.parse(expires) - Date.now();
+    heatWarning.hidden = !(remaining > 0);
+    if (!heatWarning.hidden) {
+      heatWarningTimer = window.setTimeout(() => { heatWarning.hidden = true; }, remaining);
+    }
+  }
+  setHeatWarningExpiry(heatWarning?.dataset.expires);
 
   function renderCurrentReading(reading, observationTime) {
     document.querySelectorAll("[data-reading-field]").forEach((element) => {
@@ -2916,12 +3000,29 @@ function displayClock(value, fallback) {
 
   }
 
-  async function refreshEcowittDashboard() {
+  let currentReadingRequest = 0;
+  async function refreshStationDashboard() {
     if (document.hidden) return;
+    const key = stationPicker?.value || stationKey;
+    const request = ++currentReadingRequest;
     try {
-      const response = await fetch(stationUrl("/api/readings/current"), {cache: "no-store"});
+      const response = await fetch(stationUrl("/api/readings/current", key), {cache: "no-store"});
       if (!response.ok) throw new Error("current reading unavailable");
       const payload = await response.json();
+      if (request !== currentReadingRequest) return;
+      if (key !== stationKey) {
+        stationKey = key;
+        body.dataset.stationKey = key;
+        const url = new URL(window.location.href);
+        url.searchParams.set("station", key);
+        window.history.replaceState(window.history.state, "", url);
+        renderSensorOnlineStatus({});
+      }
+      if (payload.pressure_field) {
+        document.querySelector("[data-current-pressure]").dataset.readingField = payload.pressure_field;
+        document.querySelector("[data-pressure-label]").textContent = t(payload.pressure_label);
+        document.querySelector("[data-rain-label]").textContent = t(payload.rain_label);
+      }
       Object.entries(payload.display_units || {}).forEach(([field, unit]) => {
         const element = document.querySelector(`[data-reading-field="${field}"]`);
         if (element && field !== "temperature") element.dataset.readingSuffix = unit ? ` ${unit}` : "";
@@ -2929,15 +3030,18 @@ function displayClock(value, fallback) {
         if (unitElement) unitElement.textContent = unit;
       });
       renderCurrentReading(payload.reading, payload.latest_observation_time);
+      if (heatWarning && payload.heat_warning) {
+        const warning = payload.heat_warning;
+        heatWarning.querySelector("[data-heat-warning-detail]").textContent = t("Station heat index {value}", {
+          value: `${displayNumber(warning.heat_index, {maximumFractionDigits: 1})}${warning.unit}`,
+        });
+      }
+      setHeatWarningExpiry(payload.heat_warning?.expires);
       setDashboardRefreshInterval(Number(payload.poll_interval_seconds), false);
     } catch (_error) {
-      // Keep the last displayed reading when a transient refresh fails.
+      if (stationPicker && request === currentReadingRequest) stationPicker.value = stationKey;
     }
-    await refreshSensorOnlineStatus();
-    await loadWeatherHistory();
-    if (graphDialog?.open && renderedGraphPayload) {
-      await renderSelectedFullGraph({silent: true});
-    }
+    if (request === currentReadingRequest) await refreshSensorOnlineStatus();
   }
 
   let dashboardRefreshTimer = null;
@@ -2947,7 +3051,7 @@ function displayClock(value, fallback) {
     if (!restart && safeSeconds === dashboardRefreshSeconds) return;
     dashboardRefreshSeconds = safeSeconds;
     if (dashboardRefreshTimer) window.clearInterval(dashboardRefreshTimer);
-    dashboardRefreshTimer = window.setInterval(refreshEcowittDashboard, safeSeconds * 1000);
+    dashboardRefreshTimer = window.setInterval(refreshStationDashboard, safeSeconds * 1000);
   }
   setDashboardRefreshInterval(Number(body.dataset.pollIntervalSeconds));
 
@@ -2992,16 +3096,47 @@ function displayClock(value, fallback) {
     const narrative = forecastPanel.querySelector("[data-forecast-narrative]")?.textContent;
     if (narrative) translateProviderText(event.currentTarget, {narrative});
   });
+  const frostWarning = document.querySelector('[data-frost-warning]');
+  const frostDetail = frostWarning?.querySelector('[data-frost-detail]');
+  const frostTime = frostWarning?.querySelector('[data-frost-time]');
+  let alertData = JSON.parse(document.getElementById('nwsAlertData')?.textContent || '{}');
+  function activeWeatherAlerts(now) {
+    return (alertData.alerts || []).filter(alert =>
+      Date.parse(alert.effective) <= now && now < Date.parse(alert.expires));
+  }
+  function renderFrostWarning() {
+    if (!frostWarning) return;
+    const now = Date.now();
+    const official = activeWeatherAlerts(now).some(alert => alert.event === 'Frost Advisory');
+    const frost = alertData.frost;
+    const possible = frost?.status === 'possible' && now < Date.parse(frost.expires);
+    frostWarning.hidden = !official && !possible;
+    if (frostWarning.hidden) return;
+    const cooling = frost?.cooling_needed_c;
+    const unit = frostWarning.dataset.unit;
+    const delta = unit === '°C' ? cooling : cooling * 1.8;
+    const detail = official ? t('NWS Frost Advisory') : cooling <= 0
+      ? t('No cooling needed')
+      : t('{degrees} cooling needed', {degrees: `${displayNumber(delta, {maximumFractionDigits: 1})}${unit}`});
+    if (frostDetail.textContent !== detail) frostDetail.textContent = detail;
+    frostTime.hidden = official;
+    if (!official && (!frostTime.textContent || frostTime.dateTime !== frost.time)) {
+      frostTime.dateTime = frost.time;
+      frostTime.textContent = new Date(frost.time).toLocaleString(displayRegion, {
+        calendar: 'gregory', timeZone: forecastPanel.dataset.timezone || 'UTC',
+        weekday: 'short', hour: 'numeric', minute: '2-digit',
+      });
+    }
+  }
+  renderFrostWarning();
+  window.setInterval(renderFrostWarning, 1000);
   if (forecastPanel?.dataset.forecastProvider === 'us') {
     const notification = forecastPanel.querySelector('[data-severe-weather]');
     const daily = forecastPanel.querySelector('[data-today-forecast]');
-    let alertData = JSON.parse(document.getElementById('nwsAlertData').textContent);
     let alertSignature = null;
     let alertsInFlight = false;
     function renderSevereWeather() {
-      const now = Date.now();
-      const alerts = (alertData.alerts || []).filter(alert =>
-        Date.parse(alert.effective) <= now && now < Date.parse(alert.expires));
+      const alerts = activeWeatherAlerts(Date.now());
       notification.hidden = !alerts.length;
       daily.hidden = !!alerts.length;
       const signature = JSON.stringify([alerts, alertData.alerts_stale]);
@@ -3063,6 +3198,7 @@ function displayClock(value, fallback) {
       } finally {
         alertsInFlight = false;
         renderSevereWeather();
+        renderFrostWarning();
       }
     }
     renderSevereWeather();
@@ -3174,9 +3310,10 @@ function displayClock(value, fallback) {
   window.setInterval(refreshAstronomy, 5 * 60 * 1000);
   document.addEventListener("visibilitychange", () => {
     refreshAstronomy();
-    refreshEcowittDashboard();
+    refreshStationDashboard();
     if (!document.hidden) {
       refreshStationConnections();
+      stationHistories.forEach((history) => history.refresh());
       if (forecastRefreshDue) refreshForecastOnTheHour();
     }
   });

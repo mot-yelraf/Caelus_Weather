@@ -30,11 +30,13 @@ NWS_POINTS_URL = "https://api.weather.gov/points/{latitude:.4f},{longitude:.4f}"
 NWS_ALERTS_URL = "https://api.weather.gov/alerts/active"
 ALERT_CACHE_SECONDS = 60
 CACHE_SECONDS = 60 * 60
-CACHE_FORMAT = 11
+CACHE_FORMAT = 12
+FROST_ADVISORY = "Frost Advisory"
+FROST_WINDOW_MS = 24 * 3_600_000
 
 
 def normalize_nws_alerts(payload: dict[str, Any], now: datetime) -> list[dict[str, str]]:
-    """Select actual, effective Severe/Extreme weather alerts, highest severity first."""
+    """Select effective severe weather alerts and Frost Advisories."""
     features = payload.get("features")
     if not isinstance(features, list):
         raise ValueError("NWS alerts response is missing features")
@@ -45,7 +47,10 @@ def normalize_nws_alerts(payload: dict[str, Any], now: datetime) -> list[dict[st
             continue
         if (properties.get("status") != "Actual"
                 or properties.get("messageType") not in {"Alert", "Update"}
-                or properties.get("severity") not in {"Severe", "Extreme"}
+                or (
+                    properties.get("severity") not in {"Severe", "Extreme"}
+                    and properties.get("event") != FROST_ADVISORY
+                )
                 or "Met" not in (properties.get("category") or [])):
             continue
         effective = _parse_time(properties.get("effective"))
@@ -64,7 +69,8 @@ def normalize_nws_alerts(payload: dict[str, Any], now: datetime) -> list[dict[st
             )},
             "effective": effective.isoformat(), "expires": until.isoformat(),
         })
-    return sorted(alerts, key=lambda alert: (alert["severity"] != "Extreme", alert["event"], alert["id"]))
+    severity_order = {"Extreme": 0, "Severe": 1}
+    return sorted(alerts, key=lambda alert: (severity_order.get(alert["severity"], 2), alert["event"], alert["id"]))
 
 
 def normalize_forecast_provider(value: Any) -> str:
@@ -101,6 +107,18 @@ def _mph_to_mps(value: float) -> float:
 
 def _f_to_c(value: float) -> float:
     return (value - 32) * 5 / 9
+
+
+def frost_cooling_needed_c(temperature_c: float, humidity: Any) -> float | None:
+    """Return air temperature minus the surface frost threshold in Celsius."""
+    rh = _safe_float(humidity)
+    if rh is None or not 0 < rh <= 100 or not -45 <= temperature_c <= 60:
+        return None
+    # NPL Magnus equations over liquid water and ice, with the threshold capped at 0°C.
+    log_pressure_ratio = math.log(rh) - math.log(100) + 17.62 * temperature_c / (243.12 + temperature_c)
+    capped_ratio = min(0.0, log_pressure_ratio)
+    threshold_c = 272.62 * capped_ratio / (22.46 - capped_ratio)
+    return temperature_c - threshold_c
 
 
 def _parse_time(value: Any) -> datetime | None:
@@ -257,6 +275,7 @@ def _hour_record(
         "time": local.isoformat(),
         "label": local.strftime("%I %p").lstrip("0"),
         "temperature_f": round(temperature),
+        "frost_cooling_needed_c": frost_cooling_needed_c(_f_to_c(temperature), humidity),
         "precip_probability": round(_safe_float(precipitation_probability) or 0),
         "precipitation_mm": round(_safe_float(precipitation_mm) or 0, 2),
         "wind_mph": round(_safe_float(wind_mph) or 0),
@@ -282,6 +301,11 @@ def normalize_open_meteo(payload: dict[str, Any], timezone_name: str) -> list[di
 
     rows = []
     for index, time_value in enumerate(hourly["time"]):
+        if isinstance(time_value, int):
+            try:
+                time_value = datetime.fromtimestamp(time_value, timezone.utc).isoformat()
+            except (OSError, OverflowError, ValueError):
+                continue
         condition = _wmo_condition(at("weather_code", index))
         row = _hour_record(
             time_value=time_value,
@@ -535,7 +559,9 @@ def build_forecast(
     *, latitude: float | None = None, longitude: float | None = None,
 ) -> dict[str, Any]:
     """Build the dashboard forecast and decision inputs from normalized hours."""
-    now = datetime.now(ZoneInfo(timezone_name))
+    now_utc = datetime.now(timezone.utc)
+    zone = ZoneInfo(timezone_name)
+    now = now_utc.astimezone(zone)
     future = [row for row in rows if (_parse_time(row["time"]) or now) >= now - timedelta(minutes=90)]
     future = sorted(future, key=lambda row: row["time"])
     location = {"latitude": latitude, "longitude": longitude, "timezone": timezone_name}
@@ -562,17 +588,23 @@ def build_forecast(
     high_f = max(row["temperature_f"] for row in window)
     low_f = min(row["temperature_f"] for row in window)
     today_detail = _daily_detail(window, now.date(), timezone_name)
-    decision_end = now + timedelta(hours=24)
+    now_ms = round(now_utc.timestamp() * 1000)
+    decision_end = now_ms + FROST_WINDOW_MS
     decision_hours = []
-    for row in future:
-        starts_at = _parse_time(row.get("time"))
-        if starts_at is None:
-            continue
-        if starts_at.tzinfo is None:
-            starts_at = starts_at.replace(tzinfo=ZoneInfo(timezone_name))
-        duration = max(0.01, float(row.get("duration_hours") or 1))
-        if starts_at < decision_end and starts_at + timedelta(hours=duration) > now:
-            decision_hours.append(row)
+    frost_samples = []
+    periods = sorted(
+        ((bounds, row) for row in rows if (bounds := forecast_hour_bounds(row, zone))),
+        key=lambda period: period[0],
+    )
+    for (start_ms, end_ms), row in periods:
+        if start_ms < decision_end and end_ms > now_ms:
+            decision_hours.append({**row, "icon_key": _hour_icon_key(row, location)})
+        # Longer MET periods describe precipitation. Their temperature is a point sample.
+        end_ms = min(end_ms, start_ms + 3_600_000)
+        if start_ms < decision_end + CACHE_SECONDS * 1000 and end_ms > now_ms:
+            cooling = _safe_float(row.get("frost_cooling_needed_c"))
+            if cooling is not None:
+                frost_samples.append([start_ms, end_ms, cooling])
     decision_temperatures = [
         float(row["temperature_f"])
         for row in decision_hours
@@ -583,7 +615,8 @@ def build_forecast(
         "cache_format": CACHE_FORMAT,
         "provider": provider,
         "provider_label": PROVIDER_LABELS[provider],
-        "updated_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        "updated_at": now_utc.isoformat(timespec="seconds"),
+        "timezone": timezone_name,
         "condition": condition,
         "summary": today_detail["summary"],
         "summary_message": today_detail["summary_message"],
@@ -603,6 +636,7 @@ def build_forecast(
         "hours": display_hours,
         "days": days,
         "decision_hours": decision_hours,
+        "frost_samples": frost_samples,
         "decision_horizon_hours": 24,
         "decision_low_f": min(decision_temperatures) if decision_temperatures else None,
         "decision_precip_probability": max(
@@ -617,6 +651,33 @@ def build_forecast(
     }
 
 
+def _frost_forecast(forecast: dict[str, Any], now: datetime) -> dict[str, Any]:
+    updated = _parse_time(forecast.get("updated_at"))
+    if forecast.get("stale") or not updated or updated.tzinfo is None:
+        return {"status": "unavailable"}
+    now_ms = round(now.timestamp() * 1000)
+    freshness_end = round(updated.timestamp() * 1000) + CACHE_SECONDS * 1000
+    if now_ms >= freshness_end:
+        return {"status": "unavailable"}
+    horizon_end = now_ms + FROST_WINDOW_MS
+    covered_until = now_ms
+    for start, end, cooling in forecast.get("frost_samples", []):
+        if start >= horizon_end:
+            break
+        if end <= now_ms:
+            continue
+        if cooling <= 3:
+            return {
+                "status": "possible",
+                "cooling_needed_c": cooling,
+                "time": datetime.fromtimestamp(start / 1000, timezone.utc).isoformat(),
+                "expires": datetime.fromtimestamp(min(end, freshness_end) / 1000, timezone.utc).isoformat(),
+            }
+        if start <= covered_until:
+            covered_until = max(covered_until, end)
+    return {"status": "no_signal" if covered_until >= horizon_end else "unavailable"}
+
+
 def build_decisions(forecast: dict[str, Any]) -> list[dict[str, str]]:
     """Create concise environmental guidance from forecast thresholds."""
     if not forecast.get("ok"):
@@ -629,13 +690,14 @@ def build_decisions(forecast: dict[str, Any]) -> list[dict[str, str]]:
     rain_mm_value = forecast.get("decision_precipitation_mm")
     if rain_mm_value is None:
         rain_mm_value = forecast.get("precipitation_mm")
-    low_value = forecast.get("decision_low_f")
-    if low_value is None:
-        low_value = forecast.get("low_f")
     rain_probability = int(_safe_float(rain_probability_value) or 0)
     rain_mm = float(_safe_float(rain_mm_value) or 0)
-    low_number = _safe_float(low_value)
-    low_f = round(low_number) if low_number is not None else None
+    frost = forecast.get("frost") or _frost_forecast(forecast, datetime.now(timezone.utc))
+    frost_status, frost_detail = {
+        "possible": ("Protect tender plants", "Possible surface frost in the next 24 hours."),
+        "no_signal": ("No frost signal", "Forecast cooling needed exceeds 3°C throughout the next 24 hours."),
+        "unavailable": ("Forecast unavailable", "A fresh temperature and humidity forecast is needed for the next 24 hours."),
+    }[frost["status"]]
     hours = forecast.get("decision_hours") if isinstance(forecast.get("decision_hours"), list) else []
     suitable: list[tuple[datetime, datetime]] = []
     for hour in hours:
@@ -673,14 +735,8 @@ def build_decisions(forecast: dict[str, Any]) -> list[dict[str, str]]:
         {
             "icon": "❄",
             "title": "Frost protection",
-            "status": "Forecast unavailable"
-            if low_f is None
-            else "Protect tender plants"
-            if low_f <= 36
-            else "No frost signal",
-            "detail": "No temperature forecast is available for the next 24 hours."
-            if low_f is None
-            else f"Next 24-hour low {low_f}°F.",
+            "status": frost_status,
+            "detail": frost_detail,
         },
         {"icon": "☀", "title": "Best outdoor window", "status": window, "detail": window_detail},
     ]
@@ -715,8 +771,11 @@ class ForecastService:
                 return None
             if payload.get("ok") is not True or not isinstance(payload.get("hours"), list):
                 return None
-            cache_needs_refresh = payload.get("cache_format") != CACHE_FORMAT or not isinstance(
-                payload.get("days"), list
+            cache_needs_refresh = (
+                payload.get("cache_format") != CACHE_FORMAT
+                or not isinstance(payload.get("days"), list)
+                or not isinstance(payload.get("frost_samples"), list)
+                or payload.get("timezone") != settings.timezone
             )
             if not isinstance(payload.get("days"), list):
                 payload["days"] = []
@@ -748,6 +807,8 @@ class ForecastService:
         with self._lock:
             result = self._get_locked(settings, force=force, timeout_seconds=timeout_seconds)
             result.update(self._get_alerts(settings, timeout_seconds=timeout_seconds))
+            result["frost"] = _frost_forecast(result, datetime.now(timezone.utc))
+            result.pop("frost_samples", None)
             return result
 
     def _get_alerts(self, settings: AppSettings, *, timeout_seconds: float) -> dict[str, Any]:
@@ -841,6 +902,7 @@ class ForecastService:
                     "temperature_unit": "fahrenheit",
                     "wind_speed_unit": "mph",
                     "timezone": settings.timezone or "auto",
+                    "timeformat": "unixtime",
                     "forecast_days": 7,
                 },
                 headers=headers,

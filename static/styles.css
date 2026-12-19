@@ -400,6 +400,11 @@ html[dir="rtl"] .lunar-heading { grid-template-areas: "toggle date title" "statu
 .derived-temperatures div { min-width: 0; }
 .derived-temperatures dt { color: var(--muted); font-size: 0.65rem; }
 .derived-temperatures dd { margin: 0.2rem 0 0; font-size: 0.95rem; font-weight: 700; white-space: nowrap; }
+.derived-temperatures:has(.thermal-warning:not([hidden])) { column-gap: 0.6rem; }
+.derived-temperatures .thermal-warning { flex: 1 1 4.5rem; }
+.derived-temperatures .thermal-warning dt { color: var(--accent-2); font-weight: 750; }
+.derived-temperatures .thermal-warning dd { font-size: 0.72rem; white-space: normal; }
+.thermal-warning time { color: var(--muted); }
 .reading-sky { display: grid; width: 6rem; height: 6rem; place-items: center; justify-self: center; }
 .reading-sky > img { width: 68%; aspect-ratio: 1; filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.18)); }
 .reading-sky[data-reading-sky="day"]:has(img[hidden]) {
@@ -472,6 +477,7 @@ html[dir="rtl"] .lunar-heading { grid-template-areas: "toggle date title" "statu
 .graph-controls { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; border-inline-end: 1px solid #c7d6cd; background: var(--surface-tint); }
 .graph-controls h3 { margin: 0; color: var(--surface-muted); font: 600 0.9rem Georgia, serif; }
 .graph-range-control { padding: 1rem; border-bottom: 1px solid var(--surface-border); }
+.graph-station-field { margin-bottom: 0.9rem; }
 .graph-range-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.35rem; margin-top: 0.65rem; }
 .graph-range-grid button { min-height: 2.25rem; padding: 0.2rem; border: 1px solid #bdcec3; background: var(--surface-light); color: var(--surface-muted); font-size: 0.64rem; font-weight: 750; cursor: pointer; }
 .graph-range-grid button[aria-pressed="true"] { border-color: var(--surface-accent); background: var(--surface-accent); color: white; }
@@ -538,7 +544,7 @@ html[dir="rtl"] .lunar-heading { grid-template-areas: "toggle date title" "statu
 .metric-visual.is-round > canvas { width: 100%; height: auto; aspect-ratio: 1; border: 0; background: transparent; }
 
 /* Finishes preserve Caelus's card shape, typography and statistics layout. */
-body:is([data-metric-tile-style="chrome"], [data-metric-tile-style="brass"], [data-metric-tile-style="brass_mahogany"]) .weather-metric-card {
+.weather-history:is([data-metric-tile-style="chrome"], [data-metric-tile-style="brass"], [data-metric-tile-style="brass_mahogany"]) .weather-metric-card {
   --ink: #202e35;
   --muted: #475962;
   --accent: #344d59;
@@ -551,7 +557,7 @@ body:is([data-metric-tile-style="chrome"], [data-metric-tile-style="brass"], [da
   border-color: var(--line);
   box-shadow: inset 0 1px 2px #fffa, inset 0 -1px 2px #0004, var(--shadow);
 }
-body:is([data-metric-tile-style="brass"], [data-metric-tile-style="brass_mahogany"]) .weather-metric-card {
+.weather-history:is([data-metric-tile-style="brass"], [data-metric-tile-style="brass_mahogany"]) .weather-metric-card {
   --ink: #352919;
   --muted: #5c482a;
   --accent: #765022;
@@ -560,13 +566,13 @@ body:is([data-metric-tile-style="brass"], [data-metric-tile-style="brass_mahogan
   --tile-bezel: conic-gradient(from -35deg, #614221, #e6cb8c 12%, #9e7538 24%, #d8b568 39%, #65431f 53%, #f0d79b 69%, #987039 84%, #d0aa60 94%, #614221);
   --tile-dial: repeating-conic-gradient(from -35deg, #fff2bd03 0deg .4deg, #4e321303 .5deg .85deg, transparent .9deg 1.6deg), conic-gradient(from -40deg, #ceb174, #efdaa3 11%, #c09c59 24%, #dcc087 35%, #f1dda7 49%, #bd9956 64%, #e5c98e 80%, #ceb174);
 }
-body[data-metric-tile-style="brass_mahogany"] .weather-metric-card {
+.weather-history[data-metric-tile-style="brass_mahogany"] .weather-metric-card {
   --ink: #fff0ce;
   --muted: #e4cda5;
   --accent: #f1d49a;
   background: repeating-linear-gradient(3deg, #ffffff04 0 1px, #19050014 2px 3px, transparent 4px 9px), linear-gradient(100deg, #3b150f, #833f29 30%, #542319 53%, #743620 75%, #36130e);
 }
-body:is([data-metric-tile-style="chrome"], [data-metric-tile-style="brass"], [data-metric-tile-style="brass_mahogany"]) .metric-visual {
+.weather-history:is([data-metric-tile-style="chrome"], [data-metric-tile-style="brass"], [data-metric-tile-style="brass_mahogany"]) .metric-visual {
   --ink: #202b30;
   --muted: #3d494c;
   --line: #687275;
@@ -575,9 +581,9 @@ body:is([data-metric-tile-style="chrome"], [data-metric-tile-style="brass"], [da
   border-image: var(--tile-bezel) 1;
   box-shadow: inset 0 2px 5px #0006;
 }
-body[data-metric-tile-style="chrome"] .metric-visual { border-color: #78828c; }
-body:is([data-metric-tile-style="chrome"], [data-metric-tile-style="brass"], [data-metric-tile-style="brass_mahogany"]) .metric-visual > canvas { background: transparent; border: 0; }
-body:is([data-metric-tile-style="chrome"], [data-metric-tile-style="brass"], [data-metric-tile-style="brass_mahogany"]) .metric-visual.is-round {
+.weather-history[data-metric-tile-style="chrome"] .metric-visual { border-color: #78828c; }
+.weather-history:is([data-metric-tile-style="chrome"], [data-metric-tile-style="brass"], [data-metric-tile-style="brass_mahogany"]) .metric-visual > canvas { background: transparent; border: 0; }
+.weather-history:is([data-metric-tile-style="chrome"], [data-metric-tile-style="brass"], [data-metric-tile-style="brass_mahogany"]) .metric-visual.is-round {
   position: relative;
   padding: 14px;
   border: 0;
@@ -585,7 +591,7 @@ body:is([data-metric-tile-style="chrome"], [data-metric-tile-style="brass"], [da
   background: var(--tile-bezel);
   box-shadow: 0 2px 4px #0007, inset 0 1px 1px #fff;
 }
-body:is([data-metric-tile-style="chrome"], [data-metric-tile-style="brass"], [data-metric-tile-style="brass_mahogany"]) .metric-visual.is-round::before {
+.weather-history:is([data-metric-tile-style="chrome"], [data-metric-tile-style="brass"], [data-metric-tile-style="brass_mahogany"]) .metric-visual.is-round::before {
   content: "";
   position: absolute;
   inset: 11px;
@@ -595,7 +601,7 @@ body:is([data-metric-tile-style="chrome"], [data-metric-tile-style="brass"], [da
   pointer-events: none;
 }
 .metric-visual.is-round > canvas { position: relative; }
-body:is([data-metric-tile-style="brass"], [data-metric-tile-style="brass_mahogany"]) .metric-visual.is-round::after {
+.weather-history:is([data-metric-tile-style="brass"], [data-metric-tile-style="brass_mahogany"]) .metric-visual.is-round::after {
   content: "";
   position: absolute;
   inset: 0;
