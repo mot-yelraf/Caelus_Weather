@@ -253,7 +253,27 @@
             {% endfor %}
           </div>
           {{ sky_callouts(lunar_callouts) }}
-          <section class="daylight-detail-section" aria-labelledby="nextSeasonHeading"><h3 id="nextSeasonHeading">{{ t('Next seasonal event') }}</h3><p class="next-season-note"><strong id="nextSeasonLabel">{{ t(moon.get('next_season_label', '—')) }}</strong><time id="nextSeasonDate" datetime="{{ moon.get('next_season_at', '') }}">{{ locale.date_label(moon.get('next_season_at', '')[:10], moon.get('next_season_date', '—'), 'yMMMd') }}</time></p></section>
+          <section class="daylight-detail-section" aria-labelledby="nextSeasonHeading">
+            <h3 id="nextSeasonHeading">{{ t('Next seasonal event') }}</h3>
+            {% set equilux = moon.get('next_equilux') %}
+            {% for is_equilux in ((true, false) if equilux and equilux.before_equinox else (false, true)) %}
+              {% if is_equilux %}
+                <p class="next-season-note" id="nextEquiluxRow"{% if not equilux %} hidden{% endif %}>
+                  <strong>{{ t('Equilux') }}</strong>
+                  <time id="nextEquiluxDate" datetime="{{ equilux.at if equilux else '' }}">
+                    {%- if equilux -%}
+                      {{ locale.date_label(equilux.at[:10], equilux.date, 'yMMMd') }} · {{ t('Sunset') }} {{ locale.clock(equilux.at[11:16], equilux.time_display) }}
+                    {%- endif -%}
+                  </time>
+                </p>
+              {% else %}
+                <p class="next-season-note" id="nextSeasonRow">
+                  <strong id="nextSeasonLabel">{{ t(moon.get('next_season_label', '—')) }}</strong>
+                  <time id="nextSeasonDate" datetime="{{ moon.get('next_season_at', '') }}">{{ locale.date_label(moon.get('next_season_at', '')[:10], moon.get('next_season_date', '—'), 'yMMMd') }}</time>
+                </p>
+              {% endif %}
+            {% endfor %}
+          </section>
           <section class="daylight-detail-section eclipse-section" aria-labelledby="nextEclipseHeading"><h3 id="nextEclipseHeading">{{ t('Next eclipse for your location') }}</h3><ul class="eclipse-list" id="nextEclipseList">{% for eclipse in moon.get('next_eclipses', []) %}<li><strong>{{ t(eclipse.kind) }}</strong><time datetime="{{ eclipse.at }}">{{ locale.date_label(eclipse.at[:10], eclipse.date, 'yMMMd') }}</time></li>{% else %}<li class="eclipse-empty">{{ t('No visible eclipses for the next 12 months' if moon.get('eclipse_calculation_available') else 'Eclipse calculations unavailable · rerun the Caelus installer') }}</li>{% endfor %}</ul></section>
         </article>
       </section>

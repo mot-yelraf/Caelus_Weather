@@ -141,6 +141,7 @@
   "Enabled": "مفعّل",
   "Enabling IP location sends the server's public IP to ipapi.co or ipwho.is for an approximate location.": "عند تفعيل تحديد الموقع بالـIP، يُرسل عنوان IP العام للخادم إلى ipapi.co أو ipwho.is لتقدير الموقع.",
   "End date": "تاريخ الانتهاء",
+  "Equilux": "تساوي طول النهار والليل",
   "English": "الإنجليزية",
   "Enter a theme name.": "أدخل اسم المظهر.",
   "Enter an SFTP destination before enabling remote copies.": "أدخل وجهة SFTP قبل تفعيل النسخ عن بُعد.",

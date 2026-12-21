@@ -333,6 +333,33 @@ def test_dashboard_dates_use_the_station_day_at_utc_midnight(monkeypatch) -> Non
     assert client.get("/api/astronomy", headers=headers).json()["calendar_month_day"] == "11 décembre"
 
 
+@pytest.mark.parametrize(
+    ("latitude", "longitude", "zone", "before_equinox", "label"),
+    [
+        (32.77, -108.28, "America/Denver", True, "Mar 16, 2027 · Sunset 7:21 PM"),
+        (-33.87, 151.21, "Australia/Sydney", False, "Mar 24, 2027 · Sunset 7:01 PM"),
+    ],
+)
+def test_dashboard_renders_march_equilux_in_chronological_order(
+    monkeypatch, latitude, longitude, zone, before_equinox, label
+) -> None:
+    app = make_app()
+    app.state.settings.latitude = latitude
+    app.state.settings.longitude = longitude
+    app.state.settings.timezone = zone
+    instant = datetime(2027, 1, 1, tzinfo=timezone.utc)
+    monkeypatch.setattr(routes_module, "astronomy_context", lambda settings: astronomy_context(settings, instant))
+    client = TestClient(app)
+
+    response = client.get("/")
+    assert response.status_code == 200
+    assert label in response.text
+    equilux_row = response.text.index('id="nextEquiluxRow">')
+    equinox_row = response.text.index('id="nextSeasonRow">')
+    assert (equilux_row < equinox_row) is before_equinox
+    assert client.get("/api/astronomy").json()["next_equilux"]["before_equinox"] is before_equinox
+
+
 @pytest.mark.parametrize(("utc_hour", "sky"), [(2, "night"), (19, "day")])
 def test_current_readings_icon_follows_station_daylight(monkeypatch, utc_hour, sky) -> None:
     app = make_app()

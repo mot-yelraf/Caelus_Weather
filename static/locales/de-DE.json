@@ -141,6 +141,7 @@
   "Enabled": "Aktiviert",
   "Enabling IP location sends the server's public IP to ipapi.co or ipwho.is for an approximate location.": "Die IP-Standortbestimmung sendet die öffentliche IP-Adresse des Servers an ipapi.co oder ipwho.is, um den ungefähren Standort zu ermitteln.",
   "End date": "Enddatum",
+  "Equilux": "Equilux",
   "English": "Englisch",
   "Enter a theme name.": "Geben Sie einen Theme Name ein.",
   "Enter an SFTP destination before enabling remote copies.": "Gib ein SFTP-Ziel ein, bevor du Remote-Kopien aktivierst.",

@@ -141,6 +141,7 @@
   "Enabled": "Włączone",
   "Enabling IP location sends the server's public IP to ipapi.co or ipwho.is for an approximate location.": "Włączenie lokalizacji według IP powoduje przesłanie publicznego adresu IP serwera do ipapi.co lub ipwho.is w celu ustalenia przybliżonej lokalizacji.",
   "End date": "Data końcowa",
+  "Equilux": "Dzień równej długości dnia i nocy",
   "English": "Angielski",
   "Enter a theme name.": "Wprowadź nazwę motywu.",
   "Enter an SFTP destination before enabling remote copies.": "Podaj miejsce docelowe SFTP przed włączeniem kopii zdalnych.",

@@ -141,6 +141,7 @@
   "Enabled": "已启用",
   "Enabling IP location sends the server's public IP to ipapi.co or ipwho.is for an approximate location.": "启用 IP 地址定位后，服务器的公网 IP 地址将发送给 ipapi.co 或 ipwho.is，以估算位置。",
   "End date": "结束日期",
+  "Equilux": "昼夜等长日",
   "English": "英语",
   "Enter a theme name.": "输入主题名称。",
   "Enter an SFTP destination before enabling remote copies.": "启用远程复制前，请输入 SFTP 目标。",

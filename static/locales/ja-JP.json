@@ -141,6 +141,7 @@
   "Enabled": "有効",
   "Enabling IP location sends the server's public IP to ipapi.co or ipwho.is for an approximate location.": "IPアドレスによる地点特定を有効にすると、サーバーの公開IPアドレスを ipapi.co または ipwho.is に送信して、おおよその地点を特定します。",
   "End date": "終了日",
+  "Equilux": "昼夜等長日",
   "English": "英語",
   "Enter a theme name.": "テーマ名を入力してください。",
   "Enter an SFTP destination before enabling remote copies.": "リモートコピーを有効にする前にSFTPのコピー先を入力してください。",

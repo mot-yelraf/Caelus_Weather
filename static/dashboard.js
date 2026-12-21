@@ -3277,6 +3277,20 @@ function displayClock(value, fallback) {
       const nextSeasonDate = document.getElementById("nextSeasonDate");
       nextSeasonDate.textContent = displayDate(moon.next_season_at?.slice(0, 10), moon.next_season_date ?? "—", {timeZone: "UTC", dateStyle: "medium"});
       nextSeasonDate.setAttribute("datetime", moon.next_season_at || "");
+      const equilux = moon.next_equilux;
+      const equiluxRow = document.getElementById("nextEquiluxRow");
+      const equiluxDate = document.getElementById("nextEquiluxDate");
+      equiluxRow.hidden = !equilux;
+      equiluxDate.dateTime = equilux?.at || "";
+      equiluxDate.textContent = "";
+      if (equilux) {
+        const date = displayDate(equilux.at.slice(0, 10), equilux.date, {timeZone: "UTC", dateStyle: "medium"});
+        const time = displayClock(equilux.at.slice(11, 16), equilux.time_display);
+        equiluxDate.textContent = `${date} · ${t("Sunset")} ${time}`;
+        const seasonRow = document.getElementById("nextSeasonRow");
+        if (equilux.before_equinox) seasonRow.before(equiluxRow);
+        else seasonRow.after(equiluxRow);
+      }
       const eclipseList = document.getElementById("nextEclipseList");
       eclipseList.replaceChildren();
       const eclipses = Array.isArray(moon.next_eclipses) ? moon.next_eclipses.slice(0, 3) : [];
