@@ -135,8 +135,42 @@ def test_sunlight_context_includes_poles_season_and_eclipse_contract() -> None:
     assert result["south_pole_daylight"] == "0h 00m"
     assert result["next_season_label"] == "September Equinox"
     assert result["next_season_date"] == "Sep 22, 2026"
+    assert result["next_equilux"] is None
     assert isinstance(result["next_eclipses"], list)
     assert len(result["next_eclipses"]) <= 3
+
+
+@pytest.mark.parametrize(
+    ("latitude", "longitude", "zone", "expected", "clock", "before_equinox"),
+    [
+        (32.77, -108.28, "America/Denver", "2027-03-16T19:21", "7:21 PM", True),
+        (-33.87, 151.21, "Australia/Sydney", "2027-03-24T19:01", "7:01 PM", False),
+        (5.0, 0.0, "UTC", "2027-02-25T18:13", "6:13 PM", True),
+    ],
+)
+def test_march_equilux_uses_station_latitude_and_local_sunset(
+    latitude, longitude, zone, expected, clock, before_equinox
+) -> None:
+    settings = SimpleNamespace(timezone=zone, location_name="Station", latitude=latitude, longitude=longitude)
+
+    # The upcoming March equinox belongs to the next year.
+    result = astronomy_context(settings, datetime(2026, 12, 25, tzinfo=timezone.utc))
+
+    assert result["next_season_label"] == "March Equinox"
+    equilux = result["next_equilux"]
+    assert equilux["at"][:16] == expected
+    assert equilux["time_display"] == clock
+    assert equilux["before_equinox"] is before_equinox
+
+
+@pytest.mark.parametrize("latitude", [0.0, 90.0])
+def test_march_equinox_remains_available_without_a_local_equilux(latitude) -> None:
+    settings = SimpleNamespace(timezone="UTC", location_name="Station", latitude=latitude, longitude=0.0)
+
+    result = astronomy_context(settings, datetime(2027, 1, 1, tzinfo=timezone.utc))
+
+    assert result["next_season_label"] == "March Equinox"
+    assert result["next_equilux"] is None
 
 
 def test_sunlight_context_reports_available_eclipse_details(monkeypatch) -> None:

@@ -141,6 +141,7 @@
   "Enabled": "Увімкнено",
   "Enabling IP location sends the server's public IP to ipapi.co or ipwho.is for an approximate location.": "Якщо ввімкнути визначення місця за IP, публічну IP-адресу сервера буде надіслано до ipapi.co або ipwho.is для визначення приблизного місця.",
   "End date": "Кінцева дата",
+  "Equilux": "День однакової тривалості дня й ночі",
   "English": "Англійська",
   "Enter a theme name.": "Введіть назву теми.",
   "Enter an SFTP destination before enabling remote copies.": "Укажіть місце призначення SFTP перед увімкненням віддаленого копіювання.",

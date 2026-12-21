@@ -682,8 +682,11 @@ html[dir="rtl"] .lunar-heading { grid-template-areas: "toggle date title" "statu
 .daylight-detail-section { margin-top: 0.85rem; padding-top: 0.7rem; border-top: 1px solid var(--line); }
 .daylight-detail-section h3 { margin: 0 0 0.45rem; font-size: 0.55rem; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; }
 .next-season-note { display: flex; justify-content: space-between; gap: 0.5rem; align-items: baseline; margin: 0; color: var(--daylight-status-color); font-size: 0.58rem; }
+.next-season-note[hidden] { display: none; }
+.next-season-note:not([hidden]) + .next-season-note { margin-top: 0.32rem; }
 .next-season-note strong { color: var(--daylight-status-color); }
 .next-season-note time { color: var(--daylight-data-color); white-space: nowrap; }
+#nextEquiluxDate { text-align: end; white-space: normal; }
 .eclipse-list { display: grid; gap: 0.32rem; margin: 0; padding: 0; list-style: none; font-size: 0.56rem; }
 .eclipse-list li { display: flex; justify-content: space-between; gap: 0.5rem; color: var(--daylight-status-color); }
 .eclipse-list strong { color: var(--daylight-status-color); font-weight: 650; }

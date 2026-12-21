@@ -141,6 +141,7 @@
   "Enabled": "Ingeschakeld",
   "Enabling IP location sends the server's public IP to ipapi.co or ipwho.is for an approximate location.": "Als je locatie via IP inschakelt, wordt het openbare IP-adres van de server naar ipapi.co of ipwho.is gestuurd om de locatie te schatten.",
   "End date": "Einddatum",
+  "Equilux": "Equilux",
   "English": "Engels",
   "Enter a theme name.": "Geef een themanaam op.",
   "Enter an SFTP destination before enabling remote copies.": "Voer een SFTP-bestemming in voordat je kopieën op afstand inschakelt.",

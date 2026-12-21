@@ -80,7 +80,9 @@ For illustrated setup and operating instructions, see the
 - A Sunlight tile with local-day Sun and Moon elevation paths, sunrise,
   solar noon, sunset, moonrise, moonset, and total daylight. The tile also shows
   the next seasonal event and locally visible eclipses calculated offline with
-  Skyfield.
+  Skyfield. When the March equinox is next, the tile also shows the local
+  equilux date and sunset time, where sunrise-to-sunset daylight is closest
+  to 12 hours.
 - Automatic IP-based coordinate/timezone detection with Astral sunrise and
   sunset calculations
 - Selectable MET Norway, Open-Meteo, or US National Weather Service forecasts

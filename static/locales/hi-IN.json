@@ -141,6 +141,7 @@
   "Enabled": "चालू",
   "Enabling IP location sends the server's public IP to ipapi.co or ipwho.is for an approximate location.": "IP से स्थान पता करने का विकल्प चालू करने पर, अनुमानित स्थान के लिए सर्वर का सार्वजनिक IP पता ipapi.co या ipwho.is को भेजा जाता है।",
   "End date": "अंतिम तारीख",
+  "Equilux": "दिन और रात की समान अवधि",
   "English": "अंग्रेज़ी",
   "Enter a theme name.": "थीम का नाम दर्ज करें।",
   "Enter an SFTP destination before enabling remote copies.": "दूरस्थ कॉपी चालू करने से पहले SFTP गंतव्य डालें।",

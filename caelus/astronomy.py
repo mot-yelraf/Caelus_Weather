@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from astral import LocationInfo
+from astral import LocationInfo, Observer
 from astral.moon import azimuth as moon_azimuth
 from astral.moon import elevation as moon_elevation
 from astral.moon import moonrise, moonset
@@ -355,16 +355,55 @@ def _season_events(year: int) -> list[tuple[str, datetime]]:
     return events
 
 
-def _next_season_event(observed_at: datetime, tzinfo: ZoneInfo) -> dict[str, str]:
+def _march_equilux(observer: Observer, equinox: datetime, tzinfo: ZoneInfo) -> datetime | None:
+    """Return sunset on the local day closest to 12 hours at the March crossing."""
+    if abs(observer.latitude) == 90:
+        return None
+
+    day = equinox.date()
+    # Search toward the winter solstice, when daylight may fall below 12 hours.
+    step = timedelta(days=-1 if observer.latitude >= 0 else 1)
+    previous_sunset = None
+    previous_difference = None
+    for _ in range(96):
+        try:
+            rise = sunrise(observer, date=day, tzinfo=tzinfo)
+            setting = sunset(observer, date=day, tzinfo=tzinfo)
+            if setting <= rise:
+                setting = sunset(observer, date=day + timedelta(days=1), tzinfo=tzinfo)
+        except ValueError:
+            previous_sunset = previous_difference = None
+        else:
+            duration = setting.astimezone(timezone.utc) - rise.astimezone(timezone.utc)
+            difference = duration.total_seconds() - 12 * 3600
+            if difference == 0:
+                return setting
+            if previous_difference is not None and previous_difference * difference < 0:
+                return setting if abs(difference) < abs(previous_difference) else previous_sunset
+            previous_sunset, previous_difference = setting, difference
+        day += step
+    return None
+
+
+def _next_season_event(
+    observed_at: datetime, observer: Observer, tzinfo: ZoneInfo
+) -> dict[str, Any]:
     """Return the next equinox or solstice in the station timezone."""
     observed_utc = observed_at.astimezone(timezone.utc)
     candidates = _season_events(observed_utc.year) + _season_events(observed_utc.year + 1)
     label, event = next(item for item in candidates if item[1] > observed_utc)
     local = event.astimezone(tzinfo)
+    equilux = _march_equilux(observer, local, tzinfo) if label == "March Equinox" else None
     return {
         "label": label,
         "date": f"{local.strftime('%b')} {local.day}, {local.year}",
         "at": local.isoformat(),
+        "equilux": {
+            "at": equilux.isoformat(),
+            "date": f"{equilux.strftime('%b')} {equilux.day}, {equilux.year}",
+            "time_display": _clock_label(equilux),
+            "before_equinox": equilux.astimezone(timezone.utc) < event,
+        } if equilux else None,
     }
 
 
@@ -599,7 +638,7 @@ def astronomy_context(settings: Any, at: datetime | None = None) -> dict[str, An
                 daylight_seconds = 86_400 if sun_is_up else 0
             daylight_progress = 100 if sun_is_up else 0
         daylight_minutes = round(daylight_seconds / 60)
-        next_season = _next_season_event(observed_at, tzinfo)
+        next_season = _next_season_event(observed_at, location.observer, tzinfo)
         eclipse_calculation_available = _skyfield_runtime_if_installed() is not None
         next_eclipses = _next_visible_eclipses(
             observed_at, float(settings.latitude), float(settings.longitude), tzinfo
@@ -624,6 +663,7 @@ def astronomy_context(settings: Any, at: datetime | None = None) -> dict[str, An
             next_season_label=next_season["label"],
             next_season_date=next_season["date"],
             next_season_at=next_season["at"],
+            next_equilux=next_season["equilux"],
             next_eclipses=next_eclipses,
             eclipse_calculation_available=eclipse_calculation_available,
             daylight_progress=daylight_progress,
@@ -671,6 +711,7 @@ def astronomy_context(settings: Any, at: datetime | None = None) -> dict[str, An
             next_season_label="Seasonal event unavailable",
             next_season_date="—",
             next_season_at="",
+            next_equilux=None,
             next_eclipses=[],
             eclipse_calculation_available=False,
             daylight_progress=0,

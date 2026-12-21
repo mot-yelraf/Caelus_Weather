@@ -1549,17 +1549,23 @@ def verify_sunlight_tile(page: Page, base_url: str) -> None:
         assert chart.bounding_box()["y"] < card.locator('[data-sky-event="moonrise"]').bounding_box()["y"]
         card.screenshot(path=RESULTS / f"sunlight-{width}.png")
 
+    response = page.request.get(f"{base_url}/api/astronomy")
+    assert response.ok
+    moon = response.json()
+    moon["calendar_month_day"] = "October 29"
+    moon["daylight_duration"] = "10h 00m"
+    moon["moonrise"], moon["moonrise_display"] = "—", "—"
+    moon["moonset"], moon["moonset_display"] = "22:18", "10:18 PM"
+    moon["day_sky"]["events"].pop("moonrise", None)
+    moon["day_sky"]["events"]["moonset"] = 91
+    moon["day_sky"]["moon"].update(x=42, y=61)
+    moon["next_season_label"] = "March Equinox"
+    moon["next_season_at"] = "2027-03-20T20:29:00+00:00"
+    moon["next_season_date"] = "Mar 20, 2027"
+    equilux = {}
+
     def refresh_chart(route):
-        response = route.fetch()
-        moon = response.json()
-        moon["calendar_month_day"] = "October 29"
-        moon["daylight_duration"] = "10h 00m"
-        moon["moonrise"], moon["moonrise_display"] = "—", "—"
-        moon["moonset"], moon["moonset_display"] = "22:18", "10:18 PM"
-        moon["day_sky"]["events"].pop("moonrise", None)
-        moon["day_sky"]["events"]["moonset"] = 91
-        moon["day_sky"]["moon"].update(x=42, y=61)
-        route.fulfill(response=response, json=moon)
+        route.fulfill(json={**moon, "next_equilux": equilux or None})
 
     page.route("**/api/astronomy", refresh_chart)
     page.clock.fast_forward(301_000)
@@ -1569,6 +1575,21 @@ def verify_sunlight_tile(page: Page, base_url: str) -> None:
     expect(card.locator('[data-sky-event="moonset"] dd')).to_have_text("10:18 PM")
     expect(chart.locator('[data-sky-tick="moonset"]')).to_have_attribute("x1", "91")
     expect(chart.locator('[data-sky-position="moon"]')).to_have_attribute("style", re.compile("left: 42%; top: 61%"))
+    expect(card.locator("#nextEquiluxRow")).to_be_hidden()
+
+    for day, before_equinox in ((16, True), (24, False)):
+        at = f"2027-03-{day}T19:21:00-06:00"
+        equilux.update(at=at, date=f"Mar {day}, 2027", time_display="7:21 PM", before_equinox=before_equinox)
+        page.clock.fast_forward(301_000)
+        expect(card.locator("#nextEquiluxRow")).to_be_visible()
+        expect(card.locator("#nextEquiluxDate")).to_have_attribute("datetime", at)
+        expect(card.locator("#nextEquiluxDate")).to_have_text(f"Mar {day}, 2027 · Sunset 7:21 PM")
+        rows = card.locator("#nextEquiluxRow + #nextSeasonRow" if before_equinox else "#nextSeasonRow + #nextEquiluxRow")
+        expect(rows).to_be_visible()
+
+    equilux.clear()
+    page.clock.fast_forward(301_000)
+    expect(card.locator("#nextEquiluxRow")).to_be_hidden()
     page.close()
 
 
