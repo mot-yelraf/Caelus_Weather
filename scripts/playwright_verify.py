@@ -126,6 +126,50 @@ def verify_background_preview(page: Page, base_url: str) -> None:
     assert page.request.delete(f"{base_url}/api/themes/{theme['id']}", form=token).ok
 
 
+def verify_metric_stat_timestamps(page: Page, base_url: str) -> None:
+    """Check the extrema lines when the station's 24-hour window spans midnight."""
+    minimum = "2026-10-29T05:25:00"
+    maximum = "2026-10-29T07:15:00"
+    stats = {"min": 0, "min_at": minimum, "avg": 37, "max": 74, "max_at": maximum}
+    page.route("https://embed.windy.com/**", lambda route: route.abort())
+    page.route("**/settings", lambda route: route.fulfill(status=204))
+    page.route("**/api/stations", lambda route: route.fulfill(json={"stations": [
+        {"key": "ecowitt", "name": "Ecowitt", "status": {"enabled": True}, "poll_interval_seconds": 300},
+    ]}))
+    page.route("**/api/metrics/24h?station=ecowitt", lambda route: route.fulfill(json={
+        "generated_at": "2026-10-29T08:00:00Z", "timezone": "America/Denver",
+        "metrics": [{
+            "key": "temperature", "label": "Outdoor temperature", "unit": "°F", "decimals": 1,
+            "current": 74, "stats_by_hours": {"24": stats, "6": stats},
+            "series": [{"timestamp": minimum, "value": 0}, {"timestamp": maximum, "value": 74}],
+        }],
+    }))
+    page.goto(base_url)
+    card = page.locator('[data-station-history="ecowitt"] [data-metric-key="temperature"]')
+    low, average, high = (card.locator(".weather-metric-stats dd").nth(index) for index in range(3))
+
+    for stat, expected in (
+        (low, ["0.0 °F", "10/28/2026", "11:25 PM"]),
+        (high, ["74.0 °F", "10/29/2026", "1:15 AM"]),
+    ):
+        lines = stat.locator("span")
+        expect(lines).to_have_text(expected)
+        for width in (1440, 320):
+            page.set_viewport_size({"width": width, "height": 844})
+            positions = lines.evaluate_all("lines => lines.map(line => line.getBoundingClientRect().top)")
+            assert positions[0] < positions[1] < positions[2]
+    expect(low.locator("time")).to_have_attribute("datetime", "2026-10-29T05:25:00.000Z")
+    expect(average).to_have_text("37.0 °F")
+    expect(average.locator("time")).to_be_hidden()
+
+    card.click()
+    expect(card.locator(".eyebrow")).to_have_text("6hr graph")
+    expect(low.locator("time")).to_have_text("11:25 PM")
+    card.click()
+    expect(card.locator(".eyebrow")).to_have_text("Gauge")
+    expect(low.locator("span")).to_have_text(["0.0 °F", "10/28/2026", "11:25 PM"])
+
+
 def verify_dashboard(page: Page, base_url: str) -> None:
     """Exercise core UI interactions and collect browser/runtime failures."""
     console_errors: list[str] = []
@@ -1375,6 +1419,8 @@ def run_browser_check(base_url: str) -> None:
                 verify_windy_layers(windy_context.new_page(), base_url)
             with browser.new_page(viewport={"width": 1440, "height": 1200}) as background_page:
                 verify_background_preview(background_page, base_url)
+            with browser.new_page(locale="en-US", timezone_id="Pacific/Honolulu") as metric_page:
+                verify_metric_stat_timestamps(metric_page, base_url)
             verify_dashboard(page, base_url)
             verify_severe_weather(page)
             verify_current_forecast(context.new_page(), base_url)

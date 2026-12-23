@@ -1857,16 +1857,6 @@ function displayClock(value, fallback) {
     return `${formatted}${unit ? ` ${unit}` : ""}`;
   }
 
-  function metricTime(value, timezoneName) {
-    const date = metricDate(value);
-    if (Number.isNaN(date.getTime())) return "—";
-    return new Intl.DateTimeFormat(displayRegion, {
-      calendar: "gregory", timeZone: timezoneName,
-      hour: "numeric",
-      minute: "2-digit",
-    }).format(date);
-  }
-
   const graphDialog = document.getElementById("graphDialog");
   const graphStation = graphDialog?.querySelector("[data-graph-station]");
   const fullScreenGraph = graphDialog?.querySelector("[data-full-screen-graph]");
@@ -2708,15 +2698,21 @@ function displayClock(value, fallback) {
     canvas.setAttribute("role", "img");
     const stats = document.createElement("dl");
     stats.className = "weather-metric-stats";
-    const statElements = [t("Min"), t("Avg"), t("Max")].map((label) => {
+    const statLabels = [t("Min"), t("Avg"), t("Max")];
+    const statElements = statLabels.map((label) => {
       const item = document.createElement("div");
       const term = document.createElement("dt");
       const definition = document.createElement("dd");
+      const valueLine = document.createElement("span");
       const time = document.createElement("time");
+      const dateLine = document.createElement("span");
+      const timeLine = document.createElement("span");
       term.textContent = label;
-      item.append(term, definition, time);
+      time.append(dateLine, timeLine);
+      definition.append(valueLine, time);
+      item.append(term, definition);
       stats.append(item);
-      return {term, definition, time};
+      return {term, valueLine, time, dateLine, timeLine};
     });
     const visual = document.createElement("div");
     visual.className = "metric-visual";
@@ -2726,16 +2722,34 @@ function displayClock(value, fallback) {
     const isWindRose = metric.key === "wind_dir" && metric.wind_speed;
     let displayStyle = metricStyle(metricDisplayFor(station), metric.key);
 
+    function renderStats(displayedMetric, hours, {min, min_at, avg, max, max_at}) {
+      const formatOptions = {calendar: "gregory", timeZone: timezoneName};
+      const dateFormatter = hours === 24 ? new Intl.DateTimeFormat(displayRegion, {
+        ...formatOptions, year: "numeric", month: "numeric", day: "numeric",
+      }) : null;
+      const timeFormatter = new Intl.DateTimeFormat(displayRegion, {
+        ...formatOptions, hour: "numeric", minute: "2-digit",
+      });
+      [[min, min_at], [avg, null], [max, max_at]].forEach(([value, timestamp], index) => {
+        const {term, valueLine, time, dateLine, timeLine} = statElements[index];
+        const label = statLabels[index];
+        term.textContent = isWindRose ? t("{hours}h {stat}", {hours, stat: label}) : label;
+        valueLine.textContent = metricValue(value, displayedMetric.decimals, displayedMetric.unit);
+
+        const date = metricDate(timestamp);
+        const valid = Number.isFinite(date.getTime());
+        time.hidden = !timestamp;
+        time.dateTime = valid ? date.toISOString() : "";
+        dateLine.textContent = valid && dateFormatter ? dateFormatter.format(date) : "";
+        timeLine.textContent = valid ? timeFormatter.format(date) : (timestamp ? "—" : "");
+      });
+    }
+
     function updateStats(displayedMetric, hours) {
       const statsByHours = displayedMetric.stats_by_hours;
       const exactStats = statsByHours?.[String(hours)] || (!statsByHours && hours === 24 ? displayedMetric.stats : null);
       if (exactStats) {
-        [[exactStats.min, exactStats.min_at], [exactStats.avg, null], [exactStats.max, exactStats.max_at]].forEach(([value, timestamp], index) => {
-          statElements[index].term.textContent = isWindRose ? t("{hours}h {stat}", {hours, stat: [t("Min"), t("Avg"), t("Max")][index]}) : [t("Min"), t("Avg"), t("Max")][index];
-          statElements[index].definition.textContent = metricValue(value, displayedMetric.decimals, displayedMetric.unit);
-          statElements[index].time.textContent = timestamp ? metricTime(timestamp, timezoneName) : "";
-          statElements[index].time.dateTime = timestamp || "";
-        });
+        renderStats(displayedMetric, hours, exactStats);
         return;
       }
       if (statsByHours) return;
@@ -2749,11 +2763,9 @@ function displayClock(value, fallback) {
       const minimum = points.reduce((best, point) => point.value < best.value ? point : best);
       const maximum = points.reduce((best, point) => point.value > best.value ? point : best);
       const average = points.reduce((sum, point) => sum + point.value, 0) / points.length;
-      [[minimum.value, minimum.timestamp], [average, null], [maximum.value, maximum.timestamp]].forEach(([value, timestamp], index) => {
-        statElements[index].term.textContent = isWindRose ? t("{hours}h {stat}", {hours, stat: [t("Min"), t("Avg"), t("Max")][index]}) : [t("Min"), t("Avg"), t("Max")][index];
-        statElements[index].definition.textContent = metricValue(value, displayedMetric.decimals, displayedMetric.unit);
-        statElements[index].time.textContent = timestamp ? metricTime(timestamp, timezoneName) : "";
-        statElements[index].time.dateTime = timestamp || "";
+      renderStats(displayedMetric, hours, {
+        min: minimum.value, min_at: minimum.timestamp,
+        avg: average, max: maximum.value, max_at: maximum.timestamp,
       });
     }
 
