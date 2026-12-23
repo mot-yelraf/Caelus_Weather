@@ -629,7 +629,8 @@ html[dir="rtl"] .lunar-heading { grid-template-areas: "toggle date title" "statu
 .weather-metric-stats div + div { border-inline-start: 1px solid var(--line); }
 .weather-metric-stats dt { color: var(--muted); font-size: 0.58rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; }
 .weather-metric-stats dd { margin: 0.25rem 0 0; font-size: 0.76rem; font-weight: 750; white-space: nowrap; }
-.weather-metric-stats time { display: block; margin-top: 0.2rem; color: var(--muted); font-size: 0.56rem; }
+.weather-metric-stats time:not([hidden]) { display: block; margin-top: 0.2rem; color: var(--muted); font-size: 0.56rem; white-space: normal; }
+.weather-metric-stats time span:not(:empty) { display: block; }
 .metric-loading { grid-column: 1 / -1; margin: 0; padding: 2.5rem; border: 1px solid var(--line); background: var(--glass); color: var(--muted); text-align: center; }
 .metric-error { color: var(--danger); }
 .daylight-card {

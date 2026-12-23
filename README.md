@@ -653,9 +653,10 @@ Dependency updates must continue to install and pass CI on Python 3.11 and
 runtime dependencies on both versions. Keep both quality-and-tests checks
 required in GitHub branch protection before merging dependency updates.
 
-Pillow 13.0.0 supplies the image-processing security fixes and requires Python
-3.11 or newer. The old Python 3.10 compatibility ceilings for Pillow and
-Starlette have been removed from Dependabot. Existing Python 3.10 installations
+Pillow 13.0.0 requires Python 3.11 or newer. Caelus restricts custom theme
+uploads to the WebP, JPEG, and PNG decoders and never calls Pillow's ImageMath
+API. The dependency audit excludes CVE-2026-137940 only for the Pillow 13.0.0
+pin while the upstream fix awaits a release. Existing Python 3.10 installations
 must upgrade Python before updating Caelus. Stop Caelus, rename its installed
 virtual environment directory (`/Users/<name>/Caelus/.venv` on macOS,
 `/home/<name>/Caelus/.venv` on Linux or Raspberry Pi, or
