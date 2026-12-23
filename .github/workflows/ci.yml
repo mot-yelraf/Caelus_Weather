@@ -72,7 +72,14 @@ jobs:
         run: python -m pip install pip-audit
 
       - name: Audit pinned runtime dependencies
-        run: pip-audit -r requirements.txt --progress-spinner off
+        run: |
+          audit_args=()
+          # Caelus never invokes Pillow ImageMath. Theme uploads only open WebP, JPEG, and PNG.
+          # Scope the CVE-2026-137940 exception to the existing pin until an upstream release ships the fix.
+          if grep -Fxq 'Pillow==13.0.0' requirements.txt; then
+            audit_args+=(--ignore-vuln CVE-2026-137940)
+          fi
+          pip-audit -r requirements.txt --progress-spinner off "${audit_args[@]}"
 
   dependency-audit:
     name: Dependency audit

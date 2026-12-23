@@ -15,6 +15,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 MAX_THEME_IMAGES = 5
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 MAX_IMAGE_PIXELS = 20_000_000
+THEME_IMAGE_FORMATS = ("WEBP", "JPEG", "PNG")
 OUTPUT_SIZE = (1920, 1080)
 THUMBNAIL_SIZE = (480, 270)
 CUSTOM_THEME_PREFIX = "custom:"
@@ -190,9 +191,7 @@ class ThemeManager:
         if len(content) > MAX_UPLOAD_BYTES:
             raise ThemeValidationError("Each image must be 5 MB or smaller.")
         try:
-            with Image.open(io.BytesIO(content)) as probe:
-                if str(probe.format or "").upper() not in {"WEBP", "JPEG", "PNG"}:
-                    raise ThemeValidationError("Only valid WebP, JPEG, or PNG images are supported.")
+            with Image.open(io.BytesIO(content), formats=THEME_IMAGE_FORMATS) as probe:
                 width, height = probe.size
                 if width < 320 or height < 180:
                     raise ThemeValidationError("Images must be at least 320 x 180 pixels.")
@@ -201,7 +200,7 @@ class ThemeManager:
                 if bool(getattr(probe, "is_animated", False)):
                     raise ThemeValidationError("Animated images are not supported.")
                 probe.verify()
-            with Image.open(io.BytesIO(content)) as source:
+            with Image.open(io.BytesIO(content), formats=THEME_IMAGE_FORMATS) as source:
                 image = ImageOps.exif_transpose(source).convert("RGB")
                 ImageOps.fit(image, OUTPUT_SIZE, method=Image.Resampling.LANCZOS).save(output_path, "WEBP", quality=84, method=4)
                 ImageOps.fit(image, THUMBNAIL_SIZE, method=Image.Resampling.LANCZOS).save(thumbnail_path, "WEBP", quality=78, method=4)
