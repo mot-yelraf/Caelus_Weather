@@ -61,6 +61,22 @@ def test_custom_theme_validation_and_manifest_recovery(tmp_path) -> None:
     assert [theme["id"] for theme in manager.list_themes()] == [first["id"]]
 
 
+def test_theme_upload_rejects_tiff_before_its_decoder_runs(tmp_path, monkeypatch) -> None:
+    upload = image_bytes(image_format="TIFF")
+
+    def unexpected_decoder(*args, **kwargs):
+        pytest.fail("Theme uploads must not invoke the TIFF decoder")
+
+    Image.init()
+    monkeypatch.setitem(Image.OPEN, "TIFF", (unexpected_decoder, Image.OPEN["TIFF"][1]))
+    manager = ThemeManager(tmp_path)
+    with pytest.raises(ThemeValidationError, match="Only valid WebP, JPEG, or PNG"):
+        manager.create_theme(name="Garden", images=[{
+            "name": "Morning", "palette": "pale_sage", "content": upload,
+        }])
+    assert manager.list_themes() == []
+
+
 def test_palettes_have_expected_safe_contract() -> None:
     required = {"panel", "strong", "soft", "border", "text", "muted", "accent"}
     assert len(THEME_PALETTES) == 8
