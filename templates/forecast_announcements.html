@@ -1,16 +1,33 @@
 <details class="appearance-section forecast-settings-section" data-forecast-section="voice">
-  <summary><span><strong id="forecastVoiceTitle">{{ t('Voice') }}</strong><small>{{ t('Save Appearance to set the announcement language.') }}</small></span></summary>
+  <summary><span><strong id="forecastVoiceTitle">{{ t('Voice') }}</strong></span></summary>
   <div class="appearance-section-content">
+    {% set selected_voice = 'male' if settings.announcement_voice == 'male' else 'female' %}
     <div class="forecast-voice-controls">
       <div class="field">
         <select name="announcement_voice" aria-labelledby="forecastVoiceTitle">
-          {% for value, label in [('none', 'None'), ('male', 'Male'), ('female', 'Female')] %}
-            <option value="{{ value }}"{% if settings.announcement_voice == value %} selected{% endif %}>{{ t(label) }}</option>
+          {% for value, label in [('female', 'Female'), ('male', 'Male')] %}
+            <option value="{{ value }}"{% if selected_voice == value %} selected{% endif %}>{{ t(label) }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field forecast-voice-dialect">
+        <select name="announcement_dialect" aria-label="{{ t('Speech language and dialect') }}">
+          {% for value in ['display'] + (speech_dialects | list) %}
+            {% set label = t('Follow Display language') if value == 'display' else speech_dialects[value].label %}
+            {% if value in speech_engines or settings.announcement_dialect == value %}
+              {% set engines = speech_engines.get(value, {}) %}
+              {% set engine = engines.get(selected_voice) %}
+              {% if value not in speech_engines %}{% set label = label ~ ' · ' ~ t('Unavailable') %}{% endif %}
+              <option value="{{ value }}" data-label="{{ label }}" data-female="{{ engines.get('female', '') }}" data-male="{{ engines.get('male', '') }}"{% if settings.announcement_dialect == value %} selected{% endif %}{% if value not in speech_engines %} hidden{% endif %}{% if engine == 'macOS say' %} class="macos-say-available"{% endif %}>{{ label }}{% if engine %} · {{ engine }}{% endif %}</option>
+            {% endif %}
           {% endfor %}
         </select>
       </div>
       <button type="button" class="button-secondary" data-test-voice>{{ t('Test voice') }}</button>
     </div>
+    {% if settings.announcement_voice == 'none' %}
+      <p class="field-hint">{{ t('Announcements are paused. Save Forecast to enable the selected voice.') }}</p>
+    {% endif %}
     <p class="field-hint" data-voice-status role="status"></p>
     <audio data-voice-audio controls hidden aria-label="{{ t('Test voice') }}"></audio>
   </div>

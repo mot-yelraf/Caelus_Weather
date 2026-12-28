@@ -16,7 +16,9 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 
 from caelus import __version__
 from caelus.acurite_models import CONSOLE_PROFILES, console_profile
-from caelus.announcements import STATION_KEYS, WEEKDAYS, announcement_locale, station_metric_options
+from caelus.announcements import (
+    STATION_KEYS, WEEKDAYS, announcement_dialect, announcement_display_locale, announcement_locale, station_metric_options,
+)
 from caelus.wmr100 import MODELS as WMR100_MODELS
 from caelus.davis import BAUD_RATES as DAVIS_BAUD_RATES
 from caelus.astronomy import astronomy_context
@@ -40,7 +42,7 @@ from caelus.settings import (
 )
 from caelus.units import convert_reading, display_unit_for
 from caelus.weather_translation import ALERT_TRANSLATION_FIELDS, TARGETS
-from caelus.speech import render_speech
+from caelus.speech import SPEECH_DIALECTS, render_speech, speech_dialect, speech_dialect_options
 from caelus.siri import open_shortcut
 from caelus.theme_manager import (
     MAX_THEME_IMAGES,
@@ -275,6 +277,7 @@ def register_routes(app: FastAPI) -> None:
             for theme in manager.list_themes()
             for image in theme["images"]
         }
+        voice_options = await asyncio.to_thread(speech_dialect_options, speech_dialect(announcement_display_locale(settings)))
         return app.state.templates.TemplateResponse(
             request,
             "dashboard.html",
@@ -283,6 +286,8 @@ def register_routes(app: FastAPI) -> None:
                 "version": __version__,
                 "siri_shortcut": local_dashboard(request) and bool(getattr(app.state, "siri_shortcut", None)),
                 "settings": settings,
+                "speech_dialects": SPEECH_DIALECTS,
+                "speech_engines": voice_options,
                 "archive_directory": app.state.archive_worker.archive.directory
                 if hasattr(app.state, "archive_worker") else None,
                 "archive_host_folder_picker": local_dashboard(request) and folder_picker_available(),
@@ -432,6 +437,7 @@ def register_routes(app: FastAPI) -> None:
         timezone_name: str | None = Form(None),
         forecast_provider: str | None = Form(None),
         announcement_voice: str | None = Form(None),
+        announcement_dialect_value: str | None = Form(None, alias="announcement_dialect"),
         announcements: str | None = Form(None),
         theme: str | None = Form(None),
         language_mode: str | None = Form(None),
@@ -510,6 +516,8 @@ def register_routes(app: FastAPI) -> None:
                 )
                 if announcement_voice is not None:
                     candidate.announcement_voice = AppSettings._validate_value("announcement_voice", announcement_voice)
+                if announcement_dialect_value is not None:
+                    candidate.announcement_dialect = AppSettings._validate_value("announcement_dialect", announcement_dialect_value)
                 if announcements is not None:
                     rules = AppSettings._validate_value("announcements", json.loads(announcements))
                     options = {item["key"]: {spec.key for spec in item["metrics"]}
@@ -611,7 +619,7 @@ def register_routes(app: FastAPI) -> None:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         scheduler = getattr(app.state, "announcement_scheduler", None)
         if scheduler is not None and changes.keys() & {
-            "announcements", "announcement_voice", "timezone", "latitude", "longitude",
+            "announcements", "announcement_voice", "announcement_dialect", "timezone", "latitude", "longitude",
         }:
             scheduler.refresh_schedule()
         archive_worker = getattr(app.state, "archive_worker", None)
@@ -660,17 +668,23 @@ def register_routes(app: FastAPI) -> None:
         return {"queued": queued}
 
     @app.post("/api/announcements/preview")
-    async def preview_announcement(voice: str = Form(...), csrf_token: str = Form("")) -> Response:
+    async def preview_announcement(
+        voice: str = Form(...), dialect: str | None = Form(None), csrf_token: str = Form(""),
+    ) -> Response:
         """Render a fixed voice test in the language used for scheduled announcements."""
         if not secrets.compare_digest(csrf_token.encode(), app.state.csrf_token.encode()):
             raise HTTPException(status_code=403, detail="invalid CSRF token")
         if voice_preview_lock.locked():
             raise HTTPException(status_code=409, detail="A voice test is already running.")
-        locale = announcement_locale(app.state.settings)
+        settings = app.state.settings
         try:
+            if dialect is not None:
+                dialect = AppSettings._validate_value("announcement_dialect", dialect)
+                settings = replace(settings, announcement_dialect=dialect)
+            locale = announcement_locale(settings)
             async with voice_preview_lock:
                 clip, engine = await asyncio.to_thread(
-                    render_speech, f"Caelus. {locale.translate('Today’s forecast')}.", locale, voice,
+                    render_speech, f"Caelus. {locale.translate('Today’s forecast')}.", announcement_dialect(settings), voice,
                 )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc

@@ -18,9 +18,9 @@ from babel.dates import format_date, format_time
 from babel.units import format_compound_unit, format_unit
 
 from caelus.astronomy import astronomy_context, moon_phase_context
-from caelus.localization import DisplayLocale, resolve_display_locale
+from caelus.localization import CATALOGS, DEFAULT_LOCALE, DisplayLocale, resolve_display_locale
 from caelus.metrics import calculate_outdoor_vpd, metric_display_options
-from caelus.speech import SPEECH_PAUSE_MS, play_on_host, render_speech
+from caelus.speech import FOLLOW_DISPLAY, SPEECH_PAUSE_MS, play_on_host, render_speech, speech_dialect
 from caelus.units import convert_value, display_unit_for
 
 if TYPE_CHECKING:
@@ -129,12 +129,29 @@ def station_metric_options(stations: dict, *, with_status: bool = False) -> list
     return result
 
 
-def announcement_locale(settings: "AppSettings") -> DisplayLocale:
+def announcement_display_locale(settings: "AppSettings") -> DisplayLocale:
     """Use the language captured by the most recent explicit Appearance save."""
     locale = resolve_display_locale(settings.language_mode, settings.announcement_locale)
     if locale.region.split("-")[0].lower() != locale.language.split("-")[0]:
         return DisplayLocale(locale.language, locale.language)
     return locale
+
+
+def announcement_locale(settings: "AppSettings") -> DisplayLocale:
+    """Choose the catalog and formatting region for announcement text."""
+    dialect = settings.announcement_dialect
+    if dialect == FOLLOW_DISPLAY:
+        return announcement_display_locale(settings)
+    language = "id-ID" if dialect == "id-ID" else CATALOGS.get(dialect.split("-")[0], DEFAULT_LOCALE)
+    # These pronunciation tags have no corresponding Babel locale.
+    region = {"en-GB-scotland": "en-GB", "en-029": "en-US"}.get(dialect, dialect)
+    return DisplayLocale(language, region)
+
+
+def announcement_dialect(settings: "AppSettings") -> str:
+    """Resolve the pronunciation used by the host speech engines."""
+    dialect = settings.announcement_dialect
+    return speech_dialect(announcement_display_locale(settings)) if dialect == FOLLOW_DISPLAY else dialect
 
 
 def _instant(value: Any) -> datetime | None:
@@ -404,8 +421,12 @@ class AnnouncementScheduler:
             if not parts:
                 logger.warning("No data available for announcement %s", rule["name"])
                 return
-            clip, engine = await asyncio.to_thread(render_speech, parts, announcement_locale(settings), settings.announcement_voice)
-            if app_settings.announcement_voice == settings.announcement_voice and rule in app_settings.announcements:
+            dialect = announcement_dialect(settings)
+            clip, engine = await asyncio.to_thread(render_speech, parts, dialect, settings.announcement_voice)
+            if (app_settings.announcement_voice == settings.announcement_voice
+                    and announcement_dialect(app_settings) == dialect
+                    and announcement_locale(app_settings) == announcement_locale(settings)
+                    and rule in app_settings.announcements):
                 await play_on_host(clip)
                 await asyncio.sleep(SPEECH_PAUSE_MS / 1000)
                 logger.info("Played announcement %s with %s", rule["name"], engine)
