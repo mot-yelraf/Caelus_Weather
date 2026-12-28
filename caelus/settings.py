@@ -122,7 +122,8 @@ class AppSettings:
     location_source: str = ""
     location_provider: str = ""
     forecast_provider: str = "met_no"
-    announcement_voice: str = "none"
+    announcement_voice: str = "female"
+    announcement_dialect: str = "display"
     announcements: list[dict[str, Any]] = field(default_factory=list)
     theme: str = "garden"
     language_mode: str = "system"
@@ -188,6 +189,10 @@ class AppSettings:
 
         settings = cls()
         for name in known_fields & set(data):
+            # Preserve the mute on older installations until a voice is saved.
+            if name == "announcement_voice" and data[name] == "none":
+                settings.announcement_voice = "none"
+                continue
             try:
                 setattr(settings, name, cls._validate_value(name, data[name]))
             except (TypeError, ValueError) as exc:
@@ -264,7 +269,12 @@ class AppSettings:
         if name == "announcement_voice":
             from caelus.speech import VOICE_CHOICES
             if value not in VOICE_CHOICES:
-                raise ValueError("Select None, Male, or Female for voice.")
+                raise ValueError("Select Female or Male for voice.")
+            return value
+        if name == "announcement_dialect":
+            from caelus.speech import FOLLOW_DISPLAY, SPEECH_DIALECTS
+            if not isinstance(value, str) or (value != FOLLOW_DISPLAY and value not in SPEECH_DIALECTS):
+                raise ValueError("Choose a supported speech language or dialect.")
             return value
         if name == "announcements":
             from caelus.announcements import validate_announcements
