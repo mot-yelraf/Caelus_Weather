@@ -62,7 +62,10 @@ def test_station_picker_distinguishes_a_connection_from_fresh_data():
 def test_forecast_owns_voice_and_rules_while_appearance_captures_language(monkeypatch, tmp_path):
     monkeypatch.setattr(AppSettings, "settings_path", tmp_path / "settings.json")
     app = FastAPI()
-    app.state.settings = AppSettings()
+    AppSettings(announcement_voice="none").save()
+    app.state.settings = AppSettings.load()
+    assert app.state.settings.announcement_voice == "none"
+    assert AppSettings().announcement_voice == "female"
     app.state.csrf_token = "token"
     app.state.stations = {"ecowitt": SimpleNamespace(name="Ecowitt", adapter=SimpleNamespace(
         capabilities=lambda: (ChannelCapability("primary", ("temperature",)),),
@@ -84,10 +87,15 @@ def test_forecast_owns_voice_and_rules_while_appearance_captures_language(monkey
         }).status_code == 422
         assert client.post("/settings", data={
             "csrf_token": "token", "settings_pane": "appearance", "language_mode": "system",
-            "announcement_voice": "none", "announcements": "false",
+            "announcement_voice": "none", "announcement_dialect": "pt-PT", "announcements": "false",
         }, headers={"Accept-Language": "fr-CA"}).status_code == 200
         loaded = AppSettings.load()
         assert loaded.announcement_voice == "female"
+        assert loaded.announcement_dialect == "display"
+        for invalid_selection in ({"announcement_voice": "none"}, {"announcement_dialect": "zz-ZZ"}):
+            assert client.post("/settings", data={
+                "csrf_token": "token", "settings_pane": "forecast", **invalid_selection,
+            }).status_code == 422
         assert loaded.announcements == announcements.validate_announcements(selections)
         assert [(entry["schedule"], entry["time"]) for entry in loaded.announcements] == [
             ("time", "07:00"), ("sunrise", ""), ("sunset", ""),
@@ -106,8 +114,24 @@ def test_forecast_owns_voice_and_rules_while_appearance_captures_language(monkey
         assert preview.status_code == 200
         assert preview.headers["x-speech-engine"] == "eSpeak NG"
         assert preview.content == audio_sample()
-        assert calls == [("Caelus. Prévisions du jour.", DisplayLocale("fr-CA", "fr-CA"), "male")]
+        assert calls == [("Caelus. Prévisions du jour.", "fr-CA", "male")]
+
+        preview_data = {"voice": "male", "csrf_token": "token", "dialect": "id-ID"}
+        assert client.post("/api/announcements/preview", data=preview_data).status_code == 200
+        assert calls[-1] == ("Caelus. Prakiraan cuaca hari ini.", "id-ID", "male")
+        assert client.post("/api/announcements/preview", data=preview_data | {"dialect": "zz-ZZ"}).status_code == 422
         assert app.state.settings.announcement_voice == "female"
+        assert app.state.settings.announcement_dialect == "display"
+
+        assert client.post("/settings", data={
+            "csrf_token": "token", "settings_pane": "forecast", "announcement_dialect": "es-ES",
+        }).status_code == 200
+        assert AppSettings.load().announcement_dialect == "es-ES"
+        assert client.post("/api/announcements/preview", data=preview_data | {"dialect": "display"}).status_code == 200
+        assert calls[-1][1] == "fr-CA"
+        assert client.post("/api/announcements/preview", data={"voice": "male", "csrf_token": "token"}).status_code == 200
+        assert calls[-1][1] == "es-ES"
+        assert announcements.announcement_locale(app.state.settings) == DisplayLocale("es-419", "es-ES")
 
 
 def test_announcement_uses_forecast_horizons_and_keeps_zero_in_station_units(monkeypatch):
@@ -297,7 +321,9 @@ def test_saving_current_minute_wakes_running_scheduler(monkeypatch, tmp_path):
     monkeypatch.setattr(AppSettings, "settings_path", tmp_path / "settings.json")
     monkeypatch.setattr(announcements, "datetime", FrozenTime)
     monkeypatch.setattr(announcements, "compose_announcement", lambda entry, *_: entry["time"])
-    monkeypatch.setattr(announcements, "render_speech", lambda text, *_: (text.encode(), "fake speech"))
+    def render(text, dialect, voice):
+        return f"{text} {dialect} {voice}".encode(), "fake speech"
+    monkeypatch.setattr(announcements, "render_speech", render)
 
     async def play(clip):
         played.put(clip.decode())
@@ -329,9 +355,10 @@ def test_saving_current_minute_wakes_running_scheduler(monkeypatch, tmp_path):
             response = client.post("/settings", data={
                 "csrf_token": "token", "settings_pane": "forecast",
                 "announcements": json.dumps([rule(time=clock)]),
+                "announcement_dialect": "en-GB-scotland", "announcement_voice": "male",
             })
             assert response.is_success
-            assert played.get(timeout=3) == clock
+            assert played.get(timeout=3) == f"{clock} en-GB-scotland male"
 
 
 def test_play_button_queues_enabled_rules_in_order_without_claiming_slots(monkeypatch, tmp_path):
@@ -380,8 +407,6 @@ def test_play_button_queues_enabled_rules_in_order_without_claiming_slots(monkey
     token = {"csrf_token": "token"}
     with TestClient(app) as client:
         assert client.post(url).status_code == 403
-        assert client.post(url, data=token).json()["detail"] == "Enable a voice in Forecast settings."
-        app.state.settings.announcement_voice = "female"
         assert client.post(url, data=token).json()["detail"] == "No enabled announcements."
         app.state.settings.announcements = saved_rules
         response = client.post(url, data=token)
@@ -398,8 +423,9 @@ def test_play_button_queues_enabled_rules_in_order_without_claiming_slots(monkey
 @pytest.mark.parametrize("empty_audio", [False, True])
 def test_macos_speech_uses_say_and_pauses_between_items(monkeypatch, empty_audio):
     monkeypatch.setattr(speech.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(speech, "_espeak_executable", lambda: None)
 
-    def run(args):
+    def run(args, *, timeout=15):
         assert args[0] == str(speech.SAY)
         if args[-1] == "?":
             return "Samantha (English) en_US # example\nFred en_US # example\n"
@@ -412,10 +438,10 @@ def test_macos_speech_uses_say_and_pauses_between_items(monkeypatch, empty_audio
     monkeypatch.setattr(speech, "_run", run)
     parts = ["[[slnc 2000]].", "A forecast."]
     if empty_audio:
-        with pytest.raises(RuntimeError, match="macOS say: Fred: Speech engine produced empty audio"):
-            speech.render_speech(parts, DisplayLocale(), "male")
+        with pytest.raises(RuntimeError, match=r"macOS say \(Fred\): Speech engine produced empty audio"):
+            speech.render_speech(parts, "en-US", "male")
     else:
-        assert speech.render_speech(parts, DisplayLocale(), "male") == (audio_sample(), "macOS say")
+        assert speech.render_speech(parts, "en-US", "male") == (audio_sample(), "macOS say")
 
 
 @pytest.mark.parametrize("system", ["Linux", "Windows"])
@@ -423,52 +449,83 @@ def test_espeak_uses_matching_voice_and_pauses_between_items(monkeypatch, system
     monkeypatch.setattr(speech.platform, "system", lambda: system)
     monkeypatch.setattr(speech, "_espeak_executable", lambda: "espeak-ng")
 
-    def run(args, *, text):
-        assert args[:7] == ["espeak-ng", "-s", "155", "-v", "en-us+m2", "-m", "-w"]
+    def run(args, *, text=None, timeout=15):
+        if args[-1] == "--voices":
+            return "Pty Language Age/Gender VoiceName File\n2 en-gb --/M English gmw/en\n"
+        assert args[:7] == ["espeak-ng", "-s", "155", "-v", "gmw/en+m2", "-m", "-w"]
         assert args[8:] == ["--stdin"]
         assert text == b'Wind &amp; rain. <break time="10ms"/> &lt;Cloudy&gt;.'
         Path(args[7]).write_bytes(audio_sample())
 
     monkeypatch.setattr(speech, "_run", run)
-    assert speech.render_speech(["Wind & rain.", "<Cloudy>."], DisplayLocale(), "male") == (audio_sample(), "eSpeak NG")
+    assert speech.render_speech(["Wind & rain.", "<Cloudy>."], "en-GB", "male") == (audio_sample(), "eSpeak NG")
 
 
-@pytest.mark.parametrize(("preference", "apple", "espeak"), [
-    ("ar-EG", "ar_001", "ar"),
-    ("de-DE", "de_DE", "de"),
-    ("en-GB", "en_GB", "gmw/en"),
-    ("en-US", "en_US", "en-us"),
-    ("es-419", "es_MX", "es-419"),
-    ("es-AR", "es_MX", "es-419"),
-    ("es-ES", "es_ES", "es"),
-    ("es-MX", "es_MX", "es-419"),
-    ("fr-CA", "fr_CA", "roa/fr"),
-    ("fr-FR", "fr_FR", "roa/fr"),
-    ("fr-BE", "fr_FR", "fr-be"),
-    ("fr-CH", "fr_FR", "fr-ch"),
-    ("hi-IN", "hi_IN", "hi"),
-    ("it-IT", "it_IT", "it"),
-    ("ja-JP", "ja_JP", "ja"),
-    ("nl-NL", "nl_NL", "nl"),
-    ("pl-PL", "pl_PL", "pl"),
-    ("pt-BR", "pt_BR", "pt-br"),
-    ("pt-PT", "pt_PT", "pt"),
-    ("uk-UA", "uk_UA", "uk"),
-    ("zh-CN", "zh_CN", "cmn"),
-    ("zh-Hant-TW", "en_US", "en-us"),
+@pytest.mark.parametrize(("preference", "dialect"), [
+    ("ar-EG", "ar"), ("en-GB", "en-GB"), ("en-AU", "en-AU"), ("en-IE", "en-IE"),
+    ("es-AR", "es-419"), ("es-ES", "es-ES"), ("fr-CA", "fr-CA"), ("fr-BE", "fr-BE"),
+    ("fr-CH", "fr-CH"), ("pt-PT", "pt-PT"), ("zh-CN", "zh-Hans-CN"), ("zh-Hant-TW", "en-US"),
 ])
-def test_saved_announcement_language_selects_engine_voices(preference, apple, espeak):
+def test_saved_announcement_language_selects_engine_voices(preference, dialect):
     settings = AppSettings(language_mode="system", announcement_locale=preference)
-    assert speech._voice_locales(announcements.announcement_locale(settings)) == (apple, espeak)
+    assert announcements.announcement_dialect(settings) == dialect
     settings.language_mode = "english"
-    assert speech._voice_locales(announcements.announcement_locale(settings)) == ("en_US", "en-us")
+    assert announcements.announcement_dialect(settings) == "en-US"
+
+
+def test_announcement_formats_scottish_voice_with_british_locale():
+    settings = AppSettings(timezone="UTC", announcement_dialect="en-GB-scotland")
+    now = datetime(2026, 12, 3, 14, tzinfo=timezone.utc)
+    assert announcements.announcement_dialect(settings) == "en-GB-scotland"
+    entry, = announcements.validate_announcements([rule(current_time=True, today=False)])
+    assert announcements.compose_announcement(entry, settings, now, {}, None) == [
+        "Current time. 14:00.",
+    ]
+
+
+def test_dialect_options_and_fallback_use_host_inventory(monkeypatch):
+    monkeypatch.setattr(speech.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(speech, "_espeak_executable", lambda: "espeak-ng")
+
+    def run(args, *, text=None, timeout=15):
+        if args[-1] == "?":
+            return "Karen en_AU # voice sample\nDamayanti id_ID # voice sample\n"
+        if args[-1] == "--voices":
+            return ("Pty Language Age/Gender VoiceName File\n"
+                    "5 fr-ca --/M French mb/mb-fr4\n5 fr-fr --/M French roa/fr\n")
+        assert "roa/fr+f2" in args
+        Path(args[args.index("-w") + 1]).write_bytes(audio_sample())
+        return ""
+
+    monkeypatch.setattr(speech, "_run", run)
+    options = speech.speech_dialect_options("fr-CA")
+    assert options["display"] == {"female": "eSpeak NG", "male": "eSpeak NG"}
+    assert options["fr-CA"] == {}
+    assert options["en-AU"] == {"female": "macOS say"}
+    assert options["id-ID"] == {"female": "macOS say"}
+    assert speech.render_speech("Prévisions du jour.", "fr-CA", "female") == (audio_sample(), "eSpeak NG")
+
+
+@pytest.mark.parametrize("system", ["Linux", "Windows"])
+def test_dialect_options_include_only_available_espeak_voices_on_non_mac_hosts(monkeypatch, system):
+    monkeypatch.setattr(speech.platform, "system", lambda: system)
+    monkeypatch.setattr(speech, "_apple_inventory", lambda: pytest.fail("macOS inventory queried"))
+    monkeypatch.setattr(speech, "_espeak_executable", lambda: "espeak-ng")
+    monkeypatch.setattr(speech, "_espeak_inventory", lambda *_: {"en-us": "gmw/en-US"})
+
+    engines = {"female": "eSpeak NG", "male": "eSpeak NG"}
+    assert speech.speech_dialect_options("en-AU") == {"display": engines, "en-US": engines}
+    monkeypatch.setattr(speech, "_espeak_executable", lambda: None)
+    assert speech.speech_dialect_options("en-AU") == {"display": {}}
 
 
 @pytest.mark.parametrize("empty_reed", [False, True])
-def test_us_male_voice_prefers_reed_then_eddy_with_exact_locale(monkeypatch, tmp_path, empty_reed):
+def test_us_male_voice_prefers_reed_then_eddy_with_exact_locale(monkeypatch, empty_reed):
+    monkeypatch.setattr(speech.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(speech, "_espeak_executable", lambda: None)
     calls = []
 
-    def run(args):
+    def run(args, *, timeout=15):
         if args[-1] == "?":
             return (
                 "Fred en_US # example\nEddy (English (US)) en_US # example\n"
@@ -477,10 +534,9 @@ def test_us_male_voice_prefers_reed_then_eddy_with_exact_locale(monkeypatch, tmp
         selected = args[2]
         calls.append(selected)
         sample = audio_sample(b"") if empty_reed and selected.startswith("Reed") else audio_sample()
-        output.write_bytes(sample)
+        Path(args[-1]).write_bytes(sample)
         return ""
 
-    output = tmp_path / "speech.wav"
     monkeypatch.setattr(speech, "_run", run)
-    assert speech._render_say("A forecast.", "en_US", "male", output) == audio_sample()
+    assert speech.render_speech("A forecast.", "en-US", "male") == (audio_sample(), "macOS say")
     assert calls == (["Reed (English (US))", "Eddy (English (US))"] if empty_reed else ["Reed (English (US))"])

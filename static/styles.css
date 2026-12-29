@@ -757,7 +757,8 @@ html[dir="rtl"] .lunar-heading { grid-template-areas: "toggle date title" "statu
 .forecast-settings-section .field-hint { margin: 0.4rem 0 0.75rem; color: var(--surface-muted); font-size: 0.75rem; }
 .forecast-settings-section .field-hint:empty { margin: 0; }
 .forecast-voice-controls { display: flex; flex-wrap: wrap; gap: 0.65rem; align-items: end; }
-.forecast-voice-controls .field { flex: 0 1 12rem; }
+.forecast-voice-controls .field { flex: 0 1 10rem; min-width: 0; }
+.forecast-voice-controls .forecast-voice-dialect { flex-basis: 23rem; }
 .forecast-voice-controls button { min-height: 2.75rem; }
 .forecast-settings-section button:disabled { opacity: 0.6; cursor: default; }
 .forecast-settings-section audio { max-width: 100%; }
@@ -828,10 +829,25 @@ html[dir="rtl"] .lunar-heading { grid-template-areas: "toggle date title" "statu
 .archive-folder-controls input { flex: 1 1 15rem; }
 .archive-folder-controls button[hidden] { display: none; }
 .field input, .field select { width: 100%; min-width: 0; height: 2.75rem; padding: 0 0.75rem; border: 1px solid var(--surface-border); border-radius: 0.6rem; outline: none; background: var(--surface-light); color: var(--surface-ink); }
+.forecast-voice-dialect option.macos-say-available { background-color: #dcefdc; color: #183521; }
+.forecast-voice-dialect option[hidden] { display: none; }
 /* Native dropdown chrome can override rounded borders on macOS. */
 .settings-dialog .field select { -webkit-appearance: none; appearance: none; padding-inline-end: 2.25rem; }
 .settings-dialog .field:has(> select) { position: relative; }
 .settings-dialog .field:has(> select)::after { content: ""; position: absolute; inset-inline-end: 1rem; bottom: 1.2rem; width: 0.4rem; height: 0.4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); pointer-events: none; }
+@supports (appearance: base-select) and selector(::picker(select)) {
+  .settings-dialog .field.forecast-voice-dialect select,
+  .forecast-voice-dialect select::picker(select) { appearance: base-select; }
+  .settings-dialog .field.forecast-voice-dialect select { align-items: center; }
+  .forecast-voice-dialect select::picker(select) {
+    border: 1px solid var(--surface-border);
+    border-radius: 0.6rem;
+    background: var(--surface-light);
+    color: var(--surface-ink);
+  }
+  .forecast-voice-dialect select::picker-icon { display: none; }
+  .forecast-voice-dialect option { min-height: 2rem; padding-inline: 0.65rem; }
+}
 .field input:focus, .field select:focus { border-color: var(--surface-accent); box-shadow: 0 0 0 3px rgba(56, 140, 117, 0.12); }
 .input-unit { display: flex; background: var(--surface-light); border: 1px solid var(--surface-border); }
 .input-unit input { border: 0; }

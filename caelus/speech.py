@@ -3,75 +3,137 @@
 import asyncio
 import os
 import platform
-import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import wave
+from dataclasses import dataclass
 from html import escape
 from pathlib import Path
 
-from caelus.localization import DisplayLocale
+from caelus.localization import CATALOGS, DEFAULT_LOCALE, DisplayLocale
 
-VOICE_CHOICES = ("none", "male", "female")
+VOICE_CHOICES = ("female", "male")
+FOLLOW_DISPLAY = "display"
 SPEECH_PAUSE_MS = 10
 ESPEAK_WORDS_PER_MINUTE = 155
 SAY = Path("/usr/bin/say")
-# Candidates are ordered female, then male, within each Apple locale.
-APPLE_VOICES = {
-    "ar_001": ((), ("Majed", "Maged")),
-    "de_DE": (("Anna", "Petra"), ("Markus", "Yannick")),
-    "en_GB": (("Serena", "Kate"), ("Daniel",)),
-    "en_US": (("Samantha", "Victoria"), ("Reed", "Eddy", "Alex", "Fred")),
-    "es_ES": (("Mónica", "Monica"), ("Jorge",)),
-    "es_MX": (("Paulina",), ("Juan",)),
-    "fr_CA": (("Amélie", "Amelie", "Flo"), ("Nicolas", "Reed", "Eddy")),
-    "fr_FR": (("Audrey", "Aurélie", "Aurelie"), ("Thomas", "Jacques")),
-    "hi_IN": (("Lekha",), ()),
-    "it_IT": (("Alice",), ("Luca",)),
-    "ja_JP": (("Kyoko",), ("Otoya",)),
-    "nl_NL": (("Claire",), ("Xander",)),
-    "pl_PL": (("Zosia",), ()),
-    "pt_BR": (("Luciana",), ("Felipe",)),
-    "pt_PT": (("Joana",), ("Joaquim",)),
-    "uk_UA": (("Lesya",), ()),
-    "zh_CN": (("Tingting", "Flo"), ("Reed", "Eddy")),
-}
-DEFAULT_APPLE_LOCALES = {
-    "ar": "ar_001", "de": "de_DE", "en": "en_US", "es": "es_MX", "fr": "fr_FR",
-    "hi": "hi_IN", "it": "it_IT", "ja": "ja_JP", "nl": "nl_NL", "pl": "pl_PL",
-    "pt": "pt_BR", "uk": "uk_UA", "zh": "zh_CN",
-}
-# Use native voice identifiers so +m2 and +f2 also apply to regional voices.
-# Canadian French requires MBROLA, so use native France French for fr-CA.
-DEFAULT_ESPEAK_VOICES = {
-    "ar": "ar", "de": "de", "en": "en-us", "es": "es-419", "fr": "roa/fr",
-    "hi": "hi", "it": "it", "ja": "ja", "nl": "nl", "pl": "pl",
-    "pt": "pt-br", "uk": "uk", "zh": "cmn",
-}
-REGIONAL_ESPEAK_VOICES = {
-    "en-GB": "gmw/en",
-    "es-ES": "es",
-    "fr-BE": "fr-be",
-    "fr-CH": "fr-ch",
-    "pt-PT": "pt",
-}
 
 
-def _voice_locales(locale: DisplayLocale) -> tuple[str, str]:
-    language = locale.language.split("-")[0]
-    region = locale.region if locale.region.split("-")[0] == language else locale.language
-    apple = region.replace("-", "_")
-    if apple not in APPLE_VOICES:
-        apple = DEFAULT_APPLE_LOCALES[language]
-    espeak = REGIONAL_ESPEAK_VOICES.get(region, DEFAULT_ESPEAK_VOICES[language])
-    return apple, espeak
+@dataclass(frozen=True)
+class SpeechDialect:
+    """A language or regional pronunciation and its native voice identifiers."""
+
+    label: str
+    apple_locale: str
+    espeak_locale: str
+    female: tuple[str, ...] = ()
+    male: tuple[str, ...] = ()
 
 
-def _run(command: list[str], *, text: bytes | None = None) -> str:
+SPEECH_DIALECTS = {
+    "en-US": SpeechDialect("English — United States", "en_US", "en-us", ("Samantha", "Victoria"), ("Reed", "Eddy", "Alex", "Fred")),
+    "en-GB": SpeechDialect("English — United Kingdom", "en_GB", "en-gb", ("Serena", "Kate"), ("Daniel",)),
+    "en-GB-scotland": SpeechDialect("English — Scotland", "en_SC", "en-gb-scotland", ("Fiona",)),
+    "en-029": SpeechDialect("English — Caribbean", "en_029", "en-029"),
+    "en-AU": SpeechDialect("English — Australia", "en_AU", "en-au", ("Karen",), ("Lee",)),
+    "en-IE": SpeechDialect("English — Ireland", "en_IE", "en-ie", ("Moira",)),
+    "es-ES": SpeechDialect("Español — España", "es_ES", "es", ("Mónica", "Monica"), ("Jorge",)),
+    "es-419": SpeechDialect("Español — Latinoamérica", "es_MX", "es-419", ("Paulina",), ("Juan",)),
+    "fr-FR": SpeechDialect("Français — France", "fr_FR", "fr-fr", ("Audrey", "Aurélie", "Aurelie"), ("Thomas", "Jacques")),
+    "fr-BE": SpeechDialect("Français — Belgique", "fr_BE", "fr-be"),
+    "fr-CH": SpeechDialect("Français — Suisse", "fr_CH", "fr-ch"),
+    "fr-CA": SpeechDialect("Français — Canada", "fr_CA", "fr-ca", ("Amélie", "Amelie", "Flo"), ("Nicolas", "Reed", "Eddy")),
+    "de-DE": SpeechDialect("Deutsch — Deutschland", "de_DE", "de", ("Anna", "Petra"), ("Markus", "Yannick")),
+    "uk-UA": SpeechDialect("Українська — Україна", "uk_UA", "uk", ("Lesya",)),
+    "pt-PT": SpeechDialect("Português — Portugal", "pt_PT", "pt", ("Joana",), ("Joaquim",)),
+    "pt-BR": SpeechDialect("Português — Brasil", "pt_BR", "pt-br", ("Luciana",), ("Felipe",)),
+    "ar": SpeechDialect("العربية", "ar_001", "ar", (), ("Majed", "Maged")),
+    "hi-IN": SpeechDialect("हिन्दी", "hi_IN", "hi", ("Lekha",)),
+    "it-IT": SpeechDialect("Italiano", "it_IT", "it", ("Alice",), ("Luca",)),
+    "ja-JP": SpeechDialect("日本語", "ja_JP", "ja", ("Kyoko",), ("Otoya",)),
+    "nl-NL": SpeechDialect("Nederlands", "nl_NL", "nl", ("Claire",), ("Xander",)),
+    "pl-PL": SpeechDialect("Polski", "pl_PL", "pl", ("Zosia",)),
+    "zh-Hans-CN": SpeechDialect("普通话", "zh_CN", "cmn", ("Tingting", "Flo"), ("Reed", "Eddy")),
+    "id-ID": SpeechDialect("Bahasa Indonesia", "id_ID", "id", ("Damayanti",)),
+}
+# Canadian French on eSpeak NG generally requires an MBROLA installation.
+FALLBACK_DIALECTS = {**CATALOGS, "en": DEFAULT_LOCALE, "fr": "fr-FR", "id": "id-ID"}
+
+
+def speech_dialect(locale: DisplayLocale) -> str:
+    """Resolve the closest supported speech dialect to the saved display locale."""
+    if locale.region in SPEECH_DIALECTS and locale.region.split("-")[0] == locale.language.split("-")[0]:
+        return locale.region
+    return locale.language
+
+
+def _apple_inventory() -> dict[tuple[str, str], str]:
+    installed = {}
+    try:
+        listing = _run([str(SAY), "-v", "?"], timeout=3)
+    except (OSError, RuntimeError, subprocess.TimeoutExpired):
+        return installed
+    for line in listing.splitlines():
+        fields = line.partition("#")[0].strip().rsplit(maxsplit=1)
+        if len(fields) == 2:
+            name, tag = fields
+            installed[(tag, name.partition(" (")[0])] = name
+    return installed
+
+
+def _espeak_inventory(executable: str, data_args: list[str]) -> dict[str, str]:
+    try:
+        listing = _run([executable, *data_args, "--voices"], timeout=3)
+    except (OSError, RuntimeError, subprocess.TimeoutExpired):
+        return {}
+    return {fields[1].lower(): fields[4] for fields in map(str.split, listing.splitlines()[1:])
+            if len(fields) >= 5 and not fields[4].startswith(("mb/", "!v/"))}
+
+
+def _voice_candidates(dialect, voice, apple, espeak, *, fallback=False):
+    base = dialect.split("-")[0]
+    dialects = (dialect, FALLBACK_DIALECTS[base]) if fallback else (dialect,)
+    for selected in dict.fromkeys(dialects):
+        spec = SPEECH_DIALECTS[selected]
+        names = spec.female if voice == "female" else spec.male
+        if selected != DEFAULT_LOCALE:
+            names += ("Flo", "Shelley", "Sandy") if voice == "female" else ("Reed", "Eddy", "Rocko")
+        for name in dict.fromkeys(names):
+            if installed := apple.get((spec.apple_locale, name)):
+                yield "macOS say", installed
+        if native := espeak.get(spec.espeak_locale):
+            # Aliases whose names differ from the native file can drop the variant.
+            identifier = spec.espeak_locale if native.rsplit("/", 1)[-1].lower() == spec.espeak_locale else native
+            variant = "m2" if voice == "male" else "f2"
+            yield "eSpeak NG", f"{identifier}+{variant}"
+
+
+def speech_dialect_options(follow_dialect: str) -> dict[str, dict[str, str]]:
+    """Report available engines, including only installed eSpeak dialects outside macOS."""
+    is_macos = platform.system() == "Darwin"
+    executable = _espeak_executable()
+    apple = _apple_inventory() if is_macos else {}
+    espeak = _espeak_inventory(executable, _espeak_data_args(executable)) if executable else {}
+    options = {}
+    for value in (FOLLOW_DISPLAY, *SPEECH_DIALECTS):
+        engines = {}
+        for voice in VOICE_CHOICES:
+            candidate = next(_voice_candidates(
+                follow_dialect if value == FOLLOW_DISPLAY else value, voice, apple, espeak,
+                fallback=value == FOLLOW_DISPLAY,
+            ), None)
+            if candidate:
+                engines[voice] = candidate[0]
+        if is_macos or engines or value == FOLLOW_DISPLAY:
+            options[value] = engines
+    return options
+
+
+def _run(command: list[str], *, text: bytes | None = None, timeout: int = 15) -> str:
     result = subprocess.run(
-        command, input=text, capture_output=True, timeout=15,
+        command, input=text, capture_output=True, timeout=timeout,
         creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
     )
     if result.returncode:
@@ -79,38 +141,31 @@ def _run(command: list[str], *, text: bytes | None = None) -> str:
     return result.stdout.decode("utf-8", errors="replace")
 
 
-def _render_say(text: str, apple_locale: str, voice: str, output: Path) -> bytes:
-    listing = _run([str(SAY), "-v", "?"])
-    installed = {
-        name.partition(" (")[0]: name
-        for name, region in re.findall(r"^(.+?)\s+([a-z]{2,3}_[A-Za-z0-9_]+)\s+#", listing, re.M)
-        if region == apple_locale
-    }
-    candidates = APPLE_VOICES[apple_locale][voice == "male"]
-    available = [installed[name] for name in candidates if name in installed]
-    if not available:
-        raise RuntimeError("No installed macOS voice matches the language and voice selection.")
+def _render_say(text: str, voice_name: str, output: Path) -> bytes:
     source = output.with_suffix(".txt")
     source.write_text(text, encoding="utf-8")
-    errors = []
-    for name in available:
-        try:
-            _run([str(SAY), "-v", name, "--file-format=WAVE", "--data-format=LEI16",
-                  "-f", str(source), "-o", str(output)])
-            return _read_audio(output)
-        except (OSError, EOFError, RuntimeError, ValueError, subprocess.TimeoutExpired, wave.Error) as exc:
-            errors.append(f"{name}: {exc}")
-            output.unlink(missing_ok=True)
-    raise RuntimeError(" ".join(errors))
+    _run([str(SAY), "-v", voice_name, "--file-format=WAVE", "--data-format=LEI16",
+          "-f", str(source), "-o", str(output)])
+    return _read_audio(output)
 
 
 def _espeak_executable() -> str | None:
     found = shutil.which("espeak-ng")
-    if found or os.name != "nt":
+    if found:
         return found
-    candidates = [Path(os.environ[key]) / "eSpeak NG/espeak-ng.exe"
-                  for key in ("ProgramW6432", "ProgramFiles", "ProgramFiles(x86)") if os.environ.get(key)]
+    if os.name == "nt":
+        candidates = [Path(os.environ[key]) / "eSpeak NG/espeak-ng.exe"
+                      for key in ("ProgramW6432", "ProgramFiles", "ProgramFiles(x86)") if os.environ.get(key)]
+    elif platform.system() == "Darwin":
+        candidates = [Path("/opt/homebrew/bin/espeak-ng"), Path("/usr/local/bin/espeak-ng")]
+    else:
+        return None
     return next((str(path) for path in candidates if path.is_file()), None)
+
+
+def _espeak_data_args(executable: str) -> list[str]:
+    directory = Path(executable).parent
+    return [f"--path={directory}"] if os.name == "nt" and (directory / "espeak-ng-data").is_dir() else []
 
 
 def _read_audio(output: Path) -> bytes:
@@ -122,35 +177,36 @@ def _read_audio(output: Path) -> bytes:
     return output.read_bytes()
 
 
-def render_speech(text: str | list[str], locale: DisplayLocale, voice: str) -> tuple[bytes, str]:
-    """Render one or more spoken items to a WAV using the host's speech engine."""
+def render_speech(text: str | list[str], dialect: str, voice: str) -> tuple[bytes, str]:
+    """Render one or more spoken items to a WAV using the host's speech engines."""
     parts = [part.strip() for part in ([text] if isinstance(text, str) else text) if part.strip()]
-    if voice not in VOICE_CHOICES[1:] or not parts:
-        raise ValueError("Select Male or Female to enable speech.")
-    apple_locale, espeak_locale = _voice_locales(locale)
+    if voice not in VOICE_CHOICES or not parts:
+        raise ValueError("Select Female or Male for voice.")
+    if dialect not in SPEECH_DIALECTS:
+        raise ValueError("Choose a supported speech language or dialect.")
+    executable = _espeak_executable()
+    data_args = _espeak_data_args(executable) if executable else []
+    apple = _apple_inventory() if platform.system() == "Darwin" else {}
+    espeak = _espeak_inventory(executable, data_args) if executable else {}
     with tempfile.TemporaryDirectory(prefix="caelus-speech-") as directory:
         output = Path(directory) / "speech.wav"
-        if platform.system() == "Darwin":
-            # Keep embedded commands in configured names and provider text literal.
-            spoken = f" [[slnc {SPEECH_PAUSE_MS}]] ".join(
-                part.translate(str.maketrans("[]", "［］")) for part in parts
-            )
+        errors = []
+        for engine, name in _voice_candidates(dialect, voice, apple, espeak, fallback=True):
             try:
-                return _render_say(spoken, apple_locale, voice, output), "macOS say"
-            except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
-                raise RuntimeError(f"macOS say: {exc}") from exc
-        executable = _espeak_executable()
-        if not executable:
-            raise RuntimeError("Install eSpeak NG on the Caelus host to enable speech.")
-        variant = "m2" if voice == "male" else "f2"
-        spoken = f' <break time="{SPEECH_PAUSE_MS}ms"/> '.join(escape(part, quote=False) for part in parts)
-        try:
-            _run([executable, "-s", str(ESPEAK_WORDS_PER_MINUTE), "-v", f"{espeak_locale}+{variant}",
-                  "-m", "-w", str(output), "--stdin"],
-                 text=spoken.encode("utf-8"))
-            return _read_audio(output), "eSpeak NG"
-        except (OSError, EOFError, RuntimeError, ValueError, subprocess.TimeoutExpired, wave.Error) as exc:
-            raise RuntimeError(f"eSpeak NG: {exc}") from exc
+                if engine == "macOS say":
+                    # Keep embedded commands in configured names and provider text literal.
+                    spoken = f" [[slnc {SPEECH_PAUSE_MS}]] ".join(
+                        part.translate(str.maketrans("[]", "［］")) for part in parts
+                    )
+                    return _render_say(spoken, name, output), engine
+                spoken = f' <break time="{SPEECH_PAUSE_MS}ms"/> '.join(escape(part, quote=False) for part in parts)
+                _run([executable, *data_args, "-s", str(ESPEAK_WORDS_PER_MINUTE), "-v", name,
+                      "-m", "-w", str(output), "--stdin"], text=spoken.encode("utf-8"))
+                return _read_audio(output), engine
+            except (OSError, EOFError, RuntimeError, ValueError, subprocess.TimeoutExpired, wave.Error) as exc:
+                errors.append(f"{engine} ({name}): {exc}")
+                output.unlink(missing_ok=True)
+    raise RuntimeError("; ".join(errors) or "Install eSpeak NG or a matching macOS voice on the Caelus host.")
 
 
 async def play_on_host(audio: bytes) -> None:

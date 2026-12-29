@@ -425,11 +425,16 @@ def verify_dashboard(page: Page, base_url: str) -> None:
         ".field input:not([type=hidden]), .field select, .input-unit, .provider-option, .theme-option"
     ).evaluate_all("""nodes => nodes.map(node => {
         const style = getComputedStyle(node);
-        return {radius: style.borderRadius, appearance: style.appearance, tag: node.tagName};
+        return {
+            radius: style.borderRadius, appearance: style.appearance, name: node.name, tag: node.tagName
+        };
     })""")
     assert control_styles and control_styles[0]["radius"] != "0px"
     assert all(style["radius"] == control_styles[0]["radius"] for style in control_styles)
-    assert all(style["appearance"] == "none" for style in control_styles if style["tag"] == "SELECT")
+    assert all(
+        style["appearance"] == "none" for style in control_styles
+        if style["tag"] == "SELECT" and style["name"] != "announcement_dialect"
+    )
     for width in (1440, 390, 320):
         page.set_viewport_size({"width": width, "height": 1200})
         fields = page.locator(".location-fields").evaluate("""node =>
@@ -527,8 +532,27 @@ def verify_dashboard(page: Page, base_url: str) -> None:
     voice_header.click()
     voice = forecast_pane.get_by_role("combobox", name="Voice", exact=True)
     preview = forecast_pane.get_by_role("button", name="Test voice")
-    expect(preview).to_be_disabled()
-    voice.select_option("female")
+    dialect = forecast_pane.get_by_role("combobox", name="Speech language and dialect")
+    expect(voice.locator("option")).to_have_text(["Female", "Male"])
+    expect(voice).to_have_value("female")
+    expect(dialect).to_have_value("display")
+    assert voice.bounding_box()["x"] < dialect.bounding_box()["x"]
+    for gender in ("female", "male"):
+        voice.select_option(gender)
+        assert dialect.evaluate(
+            """(select, gender) => [...select.options].every(option =>
+                option.classList.contains('macos-say-available') === (option.dataset[gender] === 'macOS say')
+            )""",
+            gender,
+        )
+        mac_options = dialect.locator("option.macos-say-available")
+        if mac_options.count():
+            expect(mac_options.first).to_have_css("background-color", "rgb(220, 239, 220)")
+            assert dialect.evaluate("node => getComputedStyle(node, '::picker(select)').appearance") == "base-select"
+    chosen_dialect = "en-GB"
+    if not dialect.locator('option[value="en-GB"]:not([hidden])').count():
+        chosen_dialect = dialect.locator("option:not([hidden])").last.get_attribute("value")
+    dialect.select_option(chosen_dialect)
     expect(preview).to_be_enabled()
     sample = BytesIO()
     with wave.open(sample, "wb") as clip:
@@ -540,10 +564,13 @@ def verify_dashboard(page: Page, base_url: str) -> None:
     ))
     with page.expect_request(preview_path) as preview_request:
         preview.click()
-    assert "voice=female" in preview_request.value.post_data
+    assert "voice=male" in preview_request.value.post_data
+    assert f"dialect={chosen_dialect}" in preview_request.value.post_data
     expect(forecast_pane.locator("[data-voice-audio]")).to_be_visible()
     expect(forecast_pane.locator("[data-voice-status]")).to_have_text("eSpeak NG")
     page.unroute(preview_path)
+    voice.select_option("female")
+    expect(forecast_pane.locator("[data-voice-audio]")).to_be_hidden()
     voice_header.press("Space")
     expect(voice).to_be_hidden()
     announcement_header.press("Enter")
@@ -624,7 +651,8 @@ def verify_dashboard(page: Page, base_url: str) -> None:
     expect(page.locator('[data-pane="forecast"]')).to_be_visible()
     expect(toast).to_have_text("Forecast saved.")
     expect(forecast_pane.locator('[data-forecast-section][open]')).to_have_count(1)
-    expect(voice_section.locator('select[name="announcement_voice"]')).to_have_value("female")
+    expect(voice_section.locator('[name="announcement_voice"]')).to_have_value("female")
+    expect(voice_section.locator('[name="announcement_dialect"]')).to_have_value(chosen_dialect)
     announcement.get_by_text("Morning weather", exact=True).click()
     expect(schedule_select).to_have_value("sunrise")
     expect(time_input).to_be_hidden()
@@ -661,8 +689,6 @@ def verify_dashboard(page: Page, base_url: str) -> None:
     expect(settings.get_by_role("tab", selected=True)).to_have_text("Appearance")
     page.locator('[data-settings-pane="forecast"]').click()
     announcement.get_by_role("button", name="Remove announcement").click()
-    voice_header.click()
-    voice.select_option("none")
     with page.expect_navigation():
         page.locator('[data-save-pane="forecast"]').click()
     expect(announcement).to_have_count(0)

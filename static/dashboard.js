@@ -1043,22 +1043,34 @@ function displayClock(value, fallback) {
   });
 
   const voiceSelect = form.querySelector('[name="announcement_voice"]');
+  const voiceDialect = form.querySelector('[name="announcement_dialect"]');
   const voiceSection = voiceSelect?.closest("[data-forecast-section]");
   const voiceTest = form.querySelector("[data-test-voice]");
   const voiceStatus = form.querySelector("[data-voice-status]");
   const voiceAudio = form.querySelector("[data-voice-audio]");
   let voicePreviewUrl = "";
   let testingVoice = false;
+  let voicePreviewGeneration = 0;
   function clearVoicePreview() {
+    voicePreviewGeneration += 1;
     voiceAudio.pause();
     voiceAudio.hidden = true;
     voiceAudio.removeAttribute("src");
     if (voicePreviewUrl) URL.revokeObjectURL(voicePreviewUrl);
     voicePreviewUrl = "";
     voiceStatus.textContent = "";
-    voiceTest.disabled = testingVoice || voiceSelect.value === "none";
+    voiceTest.disabled = testingVoice;
   }
-  voiceSelect?.addEventListener("change", clearVoicePreview);
+  function updateVoiceOptions() {
+    for (const option of voiceDialect.options) {
+      const engine = option.dataset[voiceSelect.value];
+      option.classList.toggle("macos-say-available", engine === "macOS say");
+      option.textContent = engine ? `${option.dataset.label} · ${engine}` : option.dataset.label;
+    }
+    clearVoicePreview();
+  }
+  voiceSelect?.addEventListener("change", updateVoiceOptions);
+  voiceDialect?.addEventListener("change", clearVoicePreview);
   voiceSection?.addEventListener("toggle", () => {
     if (!voiceSection.open) clearVoicePreview();
   });
@@ -1070,16 +1082,19 @@ function displayClock(value, fallback) {
     clearVoicePreview();
     voiceStatus.textContent = t("Testing voice…");
     const voice = voiceSelect.value;
+    const dialect = voiceDialect.value;
+    const generation = voicePreviewGeneration;
+    const stillCurrent = () => dialog.open && voiceSection.open && generation === voicePreviewGeneration;
     try {
       const response = await mutationFetch("/api/announcements/preview", {
-        method: "POST", body: new URLSearchParams({voice, csrf_token: csrfToken}),
+        method: "POST", body: new URLSearchParams({voice, dialect, csrf_token: csrfToken}),
       });
       if (!response.ok) {
         const error = await response.json().catch(() => ({}));
         throw new Error(t(error.detail || "Voice test failed."));
       }
       const clip = await response.blob();
-      if (dialog.open && voiceSection.open && voiceSelect.value === voice) {
+      if (stillCurrent()) {
         voicePreviewUrl = URL.createObjectURL(clip);
         voiceAudio.src = voicePreviewUrl;
         voiceAudio.hidden = false;
@@ -1088,10 +1103,10 @@ function displayClock(value, fallback) {
         await voiceAudio.play().catch(() => {});
       }
     } catch (error) {
-      if (dialog.open && voiceSection.open && voiceSelect.value === voice) voiceStatus.textContent = error.message;
+      if (stillCurrent()) voiceStatus.textContent = error.message;
     } finally {
       testingVoice = false;
-      voiceTest.disabled = voiceSelect.value === "none";
+      voiceTest.disabled = false;
     }
   });
   let ecowittDiscovery = null;
@@ -3382,7 +3397,7 @@ function displayClock(value, fallback) {
     JSON.parse(announcementValue.value).forEach(appendAnnouncement);
     syncAnnouncements();
   }
-  if (voiceSelect) clearVoicePreview();
+  if (voiceSelect) updateVoiceOptions();
 })();
 
 (function () {

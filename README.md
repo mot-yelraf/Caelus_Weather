@@ -404,11 +404,21 @@ maintenance separate from SFTP. Data shows the last successful SFTP copy.
 
 ## Voice and scheduled announcements
 
-Open **Settings → Forecast**, expand **Voice**, and choose **None**, **Male**, or
-**Female**. **Test voice** plays a preview in your browser and shows which engine
-generated it. Caelus uses the built-in `say` command on macOS and requires a
-matching installed macOS voice. Linux, Raspberry Pi, and Windows use eSpeak NG
-at 155 words per minute.
+Open **Settings → Forecast**, expand **Voice**, and choose **Female** (the
+default) or **Male**. Use the selector beside it to choose a speech language
+and dialect. **Follow Display language** uses the language and region saved in
+**Appearance → Language & Region**. Before the first Appearance save, this is
+US English. **Test voice** previews both selections in your browser before you
+save them.
+
+Caelus prefers an installed macOS `say` voice on macOS and can also use eSpeak NG
+when installed. Linux, Raspberry Pi, and Windows use eSpeak NG at 155 words per
+minute. On macOS, the dialect list highlights matching `say` voices in light
+green in browsers with styleable select menus. On Linux, Raspberry Pi, and
+Windows, it lists only dialects available through the host’s eSpeak NG. Caelus can
+fall back to another dialect in the same language. For example, eSpeak NG commonly
+uses France French for Canadian French. Speech generation runs locally.
+
 Scheduled playback on Linux and Raspberry Pi also needs `paplay` or `aplay`
 and an audio output the Caelus process can access.
 
@@ -431,19 +441,12 @@ Saving an announcement for the current minute can play it immediately.
 If Caelus is stopped, or the local time is skipped when clocks move forward,
 Caelus skips that occurrence. Sunrise and sunset follow the saved station location
 and time zone. Caelus skips dates when the selected solar event does not occur.
-Use **None** to pause all announcements.
+Turn off the individual schedules to stop announcements. Installations that
+previously selected **None** stay paused until you save the Forecast pane.
 
 Select the megaphone beside **Personal weather station** to play all enabled
 announcements on the host in their saved order. The button is available when at
-least one saved announcement is enabled and a voice is selected.
-
-Choose the speech language in **Settings → Appearance → Language & Region**.
-When you save **System**, Caelus remembers that browser’s language and region
-for scheduled speech and voice previews. Caelus uses the saved dialect where the
-engine has a matching voice and otherwise uses a voice in the same language.
-For example, eSpeak NG uses its built-in France French voice for Canadian French.
-Before the first Appearance save, announcements use US English. Speech generation
-runs locally.
+least one saved announcement is enabled and speech is active.
 
 ### Siri on macOS
 

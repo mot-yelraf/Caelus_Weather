@@ -92,6 +92,25 @@ def test_dashboard_megaphone_requires_saved_enabled_announcement_and_voice(voice
     assert (" disabled" not in button.group()) == available
 
 
+def test_dashboard_keeps_an_unavailable_saved_dialect_out_of_the_menu(monkeypatch):
+    app = make_app()
+    app.state.settings.announcement_dialect = "en-AU"
+    monkeypatch.setattr("caelus.routes.speech_dialect_options", lambda _: {
+        "display": {"female": "eSpeak NG"},
+        "en-US": {"female": "eSpeak NG", "male": "eSpeak NG"},
+    })
+
+    response = TestClient(app).get("/")
+    assert response.status_code == 200
+    menu = re.search(r'<select name="announcement_dialect"[^>]*>(.*?)</select>', response.text, re.S)
+    assert menu is not None
+    options = dict(re.findall(r'<option value="([^"]+)"([^>]*)>', menu[1]))
+    assert set(options) == {"display", "en-US", "en-AU"}
+    assert options["en-AU"].endswith(" selected hidden")
+    assert "hidden" not in options["en-US"]
+    assert "macos-say-available" not in menu[1]
+
+
 def test_add_shortcut_opens_the_bundled_file_only_from_the_local_dashboard(monkeypatch, tmp_path):
     app = make_app()
     app.state.siri_shortcut = tmp_path / "Get Caelus Forecast.shortcut"
