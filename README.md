@@ -50,8 +50,9 @@ For illustrated setup and operating instructions, see the
 - Immersive current-conditions dashboard with wind, rain, atmosphere, indoor
   metrics, and a Windy iframe map
 - The Weather in Motion tile cycles through Windy radar, satellite, wind,
-  rain and lightning, and temperature every 13 seconds. Click the map to
-  interact and pause the cycle. It resumes when the map locks again.
+  rain and lightning, and temperature every 13 seconds. The header highlights
+  the current overlay. Select **Click to interact with map** beneath the title
+  to pause the cycle and use the map. Rotation resumes when the map locks again.
   Configure its embed URL under **Settings → Appearance → Map**.
 - Responsive 24-hour cards for the active station, with local three-hour graph
   ticks and complete-window minimum, average, and maximum stats. The green or
@@ -120,6 +121,11 @@ Select the picture icon in the dashboard header to see the background without
 the weather tiles. Use the bottom toolbar to preview a built-in scene or a
 saved custom image. **Save background** applies the selection and returns to
 the dashboard. **Return to dashboard** restores the previously saved scene.
+
+Select the magnifying-glass icon to turn on the 2× dashboard lens. Move the
+pointer or slide a finger to inspect readings, gauges, and graphs. On touch
+screens, the dashboard still scrolls normally with the lens on. Select the
+icon again or press Escape to turn it off.
 
 Tap or click the Caelus icon or title to reload the dashboard and pick up settings
 changed on another device. This also works in an installed Home Screen web app.
@@ -483,16 +489,19 @@ minutes. Same-location cached statistics remain visible during outages; changing
 coordinates or timezone discards the old displayed values. Loading, unavailable,
 and cached states appear in the historical row.
 
-When **Use IP location** is enabled, Caelus sends the server's public IP address
-to `ipapi.co` (with `ipwho.is` as a fallback) to obtain an approximate city,
-timezone, latitude, and longitude. Astral then uses the saved coordinates
-locally to calculate sunrise, sunset, and moon information; Astral does not
-perform IP geolocation.
+In **Settings > Location**, enter latitude and longitude in decimal degrees or
+in degrees, minutes, and seconds with a hemisphere. Caelus fills in the
+other format automatically. The **IP location** checkbox enables automatic
+lookup. **Detect & fill from IP** requests a one-time lookup with either
+checkbox state. Both send the server's public IP address to `ipapi.co` (with
+`ipwho.is` as a fallback) to obtain an approximate city, timezone, latitude,
+and longitude. Astral uses the saved coordinates locally to calculate
+sunrise, sunset, and moon information.
 
 Forecast requests send the saved latitude and longitude to the selected weather
-provider (MET Norway, Open-Meteo, or the US National Weather Service). Disable
-IP location and enter coordinates manually if you do not want to use a public
-IP-geolocation service.
+provider (MET Norway, Open-Meteo, or the US National Weather Service). To use
+manual coordinates exclusively, leave **IP location** unchecked and enter
+the coordinates yourself.
 
 ## Ecowitt gateway setup
 Supported Ecowitt gateways and their compatible WS sensor arrays:

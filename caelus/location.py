@@ -54,7 +54,7 @@ def resolve_ip_location(
     session: Any = requests,
 ) -> dict[str, Any]:
     """Resolve public-IP location, optionally applying it to shared settings."""
-    if not settings.use_ip_location:
+    if not settings.use_ip_location and not force:
         return {"ok": False, "reason": "automatic location is disabled"}
     if not force and settings.latitude != 0.0 and settings.longitude != 0.0:
         return {

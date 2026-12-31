@@ -1,4 +1,13 @@
 {
+  "Radar": "雷达",
+  "Satellite": "卫星",
+  "Windy overlays": "Windy 地图图层",
+  "Dashboard magnifier": "仪表板放大镜",
+  "Degrees": "度",
+  "Arcminutes": "角分",
+  "Arcseconds": "角秒",
+  "Hemisphere": "半球",
+  "At the coordinate limit, minutes and seconds must be zero.": "达到坐标极限时，角分和角秒必须为零。",
   " · cached": " · 缓存数据",
   "(below horizon)": "（低于地平线）",
   "1 Year": "1 年",

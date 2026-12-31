@@ -13,12 +13,24 @@
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="stylesheet" href="/static/styles.css?v={{ version }}" />
     <script src="/static/dashboard.js?v={{ version }}" defer></script>
+    <script src="/static/magnifier.js?v={{ version }}" defer></script>
   </head>
   {% set active_metric_display = station_metric_display[metric_station_key] %}
   <body class="{% if settings.theme.startswith('custom:') %}theme-custom{% else %}theme-{{ settings.theme }}{% endif %}" data-theme-selection="{{ settings.theme }}" data-station-timezone="{{ settings.timezone }}" data-station-key="{{ active_station | default('') }}" data-poll-interval-seconds="{{ station_interval | default(settings.poll_interval_seconds) }}"{% if active_theme_style %} style="{{ active_theme_style }}"{% endif %}>
     {% macro reading(value, suffix='') -%}{{ locale.number(value) if value is not none else '—' }}{{ suffix if value is not none else '' }}{%- endmacro %}
     {% macro metric_arrangement_icon(size) -%}
       <svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M3 12h18M9 6l3-3 3 3m-6 12 3 3 3-3M6 9l-3 3 3 3m12-6 3 3-3 3"/></svg>
+    {%- endmacro %}
+    {% macro coordinate(axis, label, value, limit, directions) -%}
+      <div data-coordinate>
+        <label class="field"><span>{{ t(label) }}</span><input id="location{{ label }}" type="number" step="any" min="{{ -limit }}" max="{{ limit }}" name="{{ axis }}" value="{{ value }}" data-decimal-coordinate /></label>
+        <div class="field coordinate-dms" data-dms role="group" aria-label="{{ t(label) }} · ° ′ ″" dir="ltr">
+          <label><input type="number" name="{{ axis }}_degrees" min="0" max="{{ limit }}" step="1" aria-label="{{ t('Degrees') }}" /><span aria-hidden="true">°</span></label>
+          <label><input type="number" name="{{ axis }}_minutes" min="0" max="59" step="1" aria-label="{{ t('Arcminutes') }}" /><span aria-hidden="true">′</span></label>
+          <label><input type="number" name="{{ axis }}_seconds" min="0" max="59.999999" step="any" aria-label="{{ t('Arcseconds') }}" /><span aria-hidden="true">″</span></label>
+          <select name="{{ axis }}_hemisphere" aria-label="{{ t('Hemisphere') }}">{% for direction in directions %}<option value="{{ direction }}">{{ direction }}</option>{% endfor %}</select>
+        </div>
+      </div>
     {%- endmacro %}
     {% set metric_display = settings.unit_system == 'metric' %}
     {% set temperature_unit = '°C' if metric_display else '°F' %}
@@ -67,6 +79,9 @@
         </button>
         <button type="button" data-open-background aria-haspopup="dialog" aria-controls="backgroundDialog" aria-label="{{ t('Preview dashboard backgrounds') }}" title="{{ t('Dashboard background') }}">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="1"/><path d="m6 16 4-4 3 3 2-2 3 3"/><circle cx="15.5" cy="9" r="1"/></svg>
+        </button>
+        <button type="button" data-toggle-magnifier aria-pressed="false" aria-label="{{ t('Dashboard magnifier') }}" title="{{ t('Dashboard magnifier') }}">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15 15 5.5 5.5M8 10.5h5m-2.5-2.5v5"/></svg>
         </button>
       </div>
       <h1 id="station-title">{{ settings.location_name or t('Your weather, alive.') }}</h1>
@@ -281,12 +296,17 @@
       <section class="map-row" id="map">
         <article class="glass-card map-card">
           <div class="map-heading">
-            <h2 class="tile-heading">{{ t('Weather in motion') }}</h2>
+            <div class="map-heading-title">
+              <h2 class="tile-heading">{{ t('Weather in motion') }}</h2>
+              <button class="windy-map-guard" type="button" data-windy-guard aria-controls="windyMap" aria-pressed="false">{{ t('Click to interact with map') }}</button>
+            </div>
+            <ul class="windy-layers" role="list" aria-label="{{ t('Windy overlays') }}">
+              {% for layer in windy_layers %}<li data-windy-layer{% if loop.first %} aria-current="true"{% endif %}>{{ t(layer.label) }}</li>{% endfor %}
+            </ul>
             <div class="map-tools"><button type="button" data-reset-windy>{{ t('Reload') }}</button><span>Windy</span></div>
           </div>
           <div class="windy-map-interaction" data-windy-interaction>
-            <iframe data-windy-map src="{{ windy_layer_urls[0] }}" data-windy-layers='{{ windy_layer_urls | tojson }}' title="Windy · {{ t('Weather in motion') }}" loading="lazy" sandbox="allow-scripts allow-same-origin" referrerpolicy="no-referrer" tabindex="-1"></iframe>
-            <button class="windy-map-guard" type="button" data-windy-guard aria-label="{{ t('Activate the Windy weather map') }}"><span>{{ t('Click to interact with map') }}</span></button>
+            <iframe data-windy-map src="{{ windy_layers[0].url }}" data-windy-layers='{{ windy_layers | map(attribute="url") | list | tojson }}' id="windyMap" title="Windy · {{ t('Weather in motion') }}" loading="lazy" sandbox="allow-scripts allow-same-origin" referrerpolicy="no-referrer" tabindex="-1"></iframe>
           </div>
         </article>
         <section class="glass-card lunar-header" id="moon" data-lunar-header>
@@ -359,6 +379,7 @@
       {% endfor %}
 
     </main>
+    <div class="dashboard-magnifier" data-dashboard-magnifier aria-hidden="true" inert hidden></div>
 
 
     <dialog class="graph-dialog" id="graphDialog" aria-labelledby="graphDialogTitle">
@@ -489,14 +510,21 @@
             <section class="settings-pane" data-pane="location" hidden>
               <div class="pane-heading"><div><h3>{{ t('Place & coordinates') }}</h3></div></div>
               <div class="field-grid location-fields">
-                <label class="field location-primary"><span>{{ t('Location name') }}</span><input id="locationName" type="text" name="location_name" value="{{ settings.location_name }}" placeholder="{{ t('Garden Ridge') }}" /></label>
-                <label class="field location-primary"><span>{{ t('Timezone') }}</span><input id="locationTimezone" type="text" name="timezone_name" value="{{ settings.timezone }}" required /></label>
-                <label class="field"><span>{{ t('IP location') }}</span><select id="autoLocation" name="use_ip_location" title="{{ t('Enabling IP location sends the server\'s public IP to ipapi.co or ipwho.is for an approximate location.') }}"><option value="false" {% if not settings.use_ip_location %}selected{% endif %}>{{ t('Disabled') }}</option><option value="true" {% if settings.use_ip_location %}selected{% endif %}>{{ t('Enabled') }}</option></select></label>
-                <label class="field"><span>{{ t('Latitude') }}</span><input id="locationLatitude" type="number" step="0.0001" min="-90" max="90" name="latitude" value="{{ settings.latitude }}" /></label>
-                <label class="field"><span>{{ t('Longitude') }}</span><input id="locationLongitude" type="number" step="0.0001" min="-180" max="180" name="longitude" value="{{ settings.longitude }}" /></label>
+                <label class="field"><span>{{ t('Location name') }}</span><input id="locationName" type="text" name="location_name" value="{{ settings.location_name }}" placeholder="{{ t('Garden Ridge') }}" /></label>
+                <label class="field"><span>{{ t('Timezone') }}</span><input id="locationTimezone" type="text" name="timezone_name" value="{{ settings.timezone }}" required /></label>
+              </div>
+              <div class="field-grid location-coordinates">
+                {{ coordinate('latitude', 'Latitude', settings.latitude, 90, ['N', 'S']) }}
+                {{ coordinate('longitude', 'Longitude', settings.longitude, 180, ['E', 'W']) }}
                 <label class="field"><span>{{ t('Altitude ({unit})', unit='m' if metric_display else 'ft') }}</span><input id="locationAltitude" type="number" step="any" min="{{ -500 if metric_display else -500 / 0.3048 }}" max="{{ 9000 if metric_display else 9000 / 0.3048 }}" name="altitude" value="{{ (settings.altitude_m if metric_display else settings.altitude_m / 0.3048) | round(2) if settings.altitude_m is not none else '' }}" /><input type="hidden" name="altitude_unit" value="{{ 'm' if metric_display else 'ft' }}" /></label>
               </div>
-              <div class="location-actions"><button class="detect-location-button" type="button" data-detect-location title="{{ t('Sends the server\'s public IP to ipapi.co or ipwho.is for an approximate location.') }}">{{ t('⌖ Detect & fill from IP') }}</button><button class="button-primary" type="button" data-save-pane="location">{{ t('Save Location') }}</button></div>
+              <div class="location-actions">
+                <div class="location-ip-controls">
+                  <label class="station-enable" title="{{ t('Enabling IP location sends the server\'s public IP to ipapi.co or ipwho.is for an approximate location.') }}"><input id="autoLocation" type="checkbox" name="use_ip_location" {% if settings.use_ip_location %}checked{% endif %} />{{ t('IP location') }}</label>
+                  <button class="detect-location-button" type="button" data-detect-location title="{{ t('Sends the server\'s public IP to ipapi.co or ipwho.is for an approximate location.') }}">{{ t('⌖ Detect & fill from IP') }}</button>
+                </div>
+                <button class="button-primary" type="button" data-save-pane="location">{{ t('Save Location') }}</button>
+              </div>
             </section>
             <section class="settings-pane" data-pane="forecast" hidden>
               <div class="appearance-sections">

@@ -1,4 +1,13 @@
 {
+  "Radar": "الرادار",
+  "Satellite": "الأقمار الصناعية",
+  "Windy overlays": "طبقات خريطة Windy",
+  "Dashboard magnifier": "مكبّر لوحة المعلومات",
+  "Degrees": "الدرجات",
+  "Arcminutes": "الدقائق القوسية",
+  "Arcseconds": "الثواني القوسية",
+  "Hemisphere": "نصف الكرة",
+  "At the coordinate limit, minutes and seconds must be zero.": "عند الحد الأقصى للإحداثي، يجب أن تكون الدقائق والثواني صفرًا.",
   " · cached": " · من الذاكرة المؤقتة",
   "(below horizon)": "(تحت الأفق)",
   "1 Year": "سنة واحدة",

@@ -1,4 +1,13 @@
 {
+  "Radar": "レーダー",
+  "Satellite": "衛星",
+  "Windy overlays": "Windyの地図レイヤー",
+  "Dashboard magnifier": "ダッシュボード拡大鏡",
+  "Degrees": "度",
+  "Arcminutes": "分角",
+  "Arcseconds": "秒角",
+  "Hemisphere": "方角",
+  "At the coordinate limit, minutes and seconds must be zero.": "座標が上限に達した場合、分と秒は 0 にしてください。",
   " · cached": " · キャッシュから表示",
   "(below horizon)": "（地平線より下）",
   "1 Year": "1年",

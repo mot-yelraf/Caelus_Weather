@@ -1,4 +1,13 @@
 {
+  "Radar": "Radar",
+  "Satellite": "Satellit",
+  "Windy overlays": "Windy-Kartenebenen",
+  "Dashboard magnifier": "Dashboard-Lupe",
+  "Degrees": "Grad",
+  "Arcminutes": "Bogenminuten",
+  "Arcseconds": "Bogensekunden",
+  "Hemisphere": "Himmelsrichtung",
+  "At the coordinate limit, minutes and seconds must be zero.": "Am Koordinatengrenzwert müssen Minuten und Sekunden null sein.",
   " · cached": " · aus Cache",
   "(below horizon)": "(unter dem Horizont)",
   "1 Year": "1 Jahr",

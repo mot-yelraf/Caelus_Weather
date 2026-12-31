@@ -317,11 +317,17 @@ def register_routes(app: FastAPI) -> None:
                     locale.translate(format_observation_time(latest.get("timestamp"), settings.timezone)),
                     settings.timezone,
                 ),
-                "windy_layer_urls": [
-                    build_windy_iframe_url(
-                        settings.windy_iframe_url, settings.latitude, settings.longitude, overlay=overlay
+                "windy_layers": [
+                    {
+                        "label": label,
+                        "url": build_windy_iframe_url(
+                            settings.windy_iframe_url, settings.latitude, settings.longitude, overlay=overlay
+                        ),
+                    }
+                    for overlay, label in (
+                        ("radar", "Radar"), ("satellite", "Satellite"), ("wind", "Wind"),
+                        ("rain", "Rain"), ("temp", "Temperature"),
                     )
-                    for overlay in ("radar", "satellite", "wind", "rain", "temp")
                 ],
                 "csrf_token": app.state.csrf_token,
                 "moon": moon,
@@ -696,10 +702,10 @@ def register_routes(app: FastAPI) -> None:
 
     @app.post("/api/location/detect")
     async def detect_location(csrf_token: str = Form("")) -> Response:
+        """Detect location on request without changing automatic lookup preferences."""
         if not secrets.compare_digest(csrf_token, app.state.csrf_token):
             raise HTTPException(status_code=403, detail="invalid CSRF token")
         settings: AppSettings = app.state.settings
-        settings.use_ip_location = True
         result = await asyncio.to_thread(
             resolve_ip_location,
             settings,

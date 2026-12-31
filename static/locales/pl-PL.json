@@ -1,4 +1,13 @@
 {
+  "Radar": "Radar",
+  "Satellite": "Satelita",
+  "Windy overlays": "Warstwy mapy Windy",
+  "Dashboard magnifier": "Lupa pulpitu",
+  "Degrees": "Stopnie",
+  "Arcminutes": "Minuty kątowe",
+  "Arcseconds": "Sekundy kątowe",
+  "Hemisphere": "Półkula",
+  "At the coordinate limit, minutes and seconds must be zero.": "Na granicy zakresu współrzędnej minuty i sekundy muszą wynosić zero.",
   " · cached": " · z pamięci podręcznej",
   "(below horizon)": "(poniżej horyzontu)",
   "1 Year": "1 rok",

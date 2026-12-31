@@ -365,10 +365,10 @@ If eclipse calculations are unavailable, rerun the Caelus installer so the packa
 
 ### Weather in Motion
 
-The Windy map is centered on the saved station coordinates. Starting with radar, it advances every 13 seconds through satellite, wind, rain and lightning, and temperature before returning to radar.
+The Windy map is centered on the saved station coordinates. Starting with radar, it advances every 13 seconds through satellite, wind, rain and lightning, and temperature before returning to radar. The **Weather in Motion** header lists the overlays and highlights the current one.
 
-1. Select **Click to interact with map** to pause the rotation while you pan, zoom, or open a Windy forecast. The map starts locked so you can scroll the dashboard normally.
-2. Move the pointer away from the map to restore the scroll guard and resume the rotation.
+1. Select **Click to interact with map** beneath the title to pause the rotation while you pan, zoom, or open a Windy forecast. The map starts locked so you can scroll the dashboard normally.
+2. Move the pointer away from the tile or select the interaction button again to lock the map and resume the rotation.
 3. Select **Reload** above the map to recenter the current layer on the station and close any open Windy forecast panel.
 
 Windy is a separate cross-origin service. Caelus cannot directly operate the controls inside its forecast panel.

@@ -1,4 +1,13 @@
 {
+  "Radar": "Radar",
+  "Satellite": "Satelliet",
+  "Windy overlays": "Windy-kaartlagen",
+  "Dashboard magnifier": "Dashboardvergrootglas",
+  "Degrees": "Graden",
+  "Arcminutes": "Boogminuten",
+  "Arcseconds": "Boogseconden",
+  "Hemisphere": "Halfrond",
+  "At the coordinate limit, minutes and seconds must be zero.": "Op de grenswaarde van de coördinaat moeten minuten en seconden nul zijn.",
   " · cached": " · uit cache",
   "(below horizon)": "(onder de horizon)",
   "1 Year": "1 jaar",
