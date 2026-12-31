@@ -27,9 +27,11 @@ class FakeSession:
 
 def test_ip_location_fills_and_persists_settings(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(AppSettings, "settings_path", tmp_path / "settings.json")
-    settings = AppSettings()
+    settings = AppSettings(use_ip_location=False)
     session = FakeSession()
 
+    assert resolve_ip_location(settings, session=session)["ok"] is False
+    assert session.calls == []
     result = resolve_ip_location(settings, force=True, session=session)
 
     assert result["ok"] is True
@@ -40,6 +42,7 @@ def test_ip_location_fills_and_persists_settings(tmp_path, monkeypatch) -> None:
     assert settings.location_source == "ip"
     assert settings.location_provider == "ipapi.co"
     assert AppSettings.load().latitude == 32.79
+    assert AppSettings.load().use_ip_location is False
     assert session.calls[0][0] == "https://ipapi.co/json/"
 
 

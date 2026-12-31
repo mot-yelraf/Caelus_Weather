@@ -170,6 +170,124 @@ def verify_metric_stat_timestamps(page: Page, base_url: str) -> None:
     expect(low.locator("span")).to_have_text(["0.0 °F", "10/28/2026", "11:25 PM"])
 
 
+def verify_magnifier(page: Page, base_url: str) -> None:
+    """Check the lens aligns with the source tile and renders live graphics."""
+    page.route("https://embed.windy.com/**", lambda route: route.abort())
+    page.route("**/settings", lambda route: route.fulfill(json={"ok": True}))
+    page.route("**/api/stations", lambda route: route.fulfill(json={"stations": [
+        {"key": "ecowitt", "name": "Ecowitt", "status": {"enabled": True}, "poll_interval_seconds": 300},
+    ]}))
+    page.route("**/api/metrics/24h?station=ecowitt", lambda route: route.fulfill(json={
+        "generated_at": "2026-10-29T08:00:00Z", "timezone": "America/Denver",
+        "metrics": [{
+            "key": "temperature", "label": "Outdoor temperature", "unit": "°F", "decimals": 1,
+            "current": 74, "series": [{"timestamp": "2026-10-29T07:00:00", "value": 74}],
+        }],
+    }))
+    page.goto(base_url)
+    toggle = page.get_by_role("button", name="Dashboard magnifier")
+    lens = page.locator("[data-dashboard-magnifier]")
+    toggle.click()
+    expect(toggle).to_have_attribute("aria-pressed", "true")
+    expect(lens).to_be_hidden()
+
+    heading = page.locator("body > main #currentReadingsHeading")
+    heading.hover()
+    expect(lens).to_be_visible()
+    expect(lens.locator("#currentReadingsHeading")).to_have_text(heading.inner_text())
+    expect(lens.locator(".dashboard-shell")).to_have_css("transform", re.compile(r"matrix\(2, 0, 0, 2,"))
+    assert lens.evaluate("node => node.inert && getComputedStyle(node).pointerEvents === 'none'")
+    assert lens.locator("iframe").count() == 0
+    heading.evaluate("node => { node.textContent = 'Updated readings'; }")
+    expect(lens.locator("#currentReadingsHeading")).to_have_text("Updated readings")
+
+    # Reflow the live row above Windy while the lens is open. The sample must
+    # use the tile under the cursor even when its copy has a different offset.
+    page.add_style_tag(content="body > main .conditions-row { margin-bottom: 240px; }")
+    map_heading = page.locator("body > main .map-heading h2")
+    map_heading.hover()
+    page.wait_for_function("""() => {
+        const lens = document.querySelector('[data-dashboard-magnifier]');
+        const heading = lens.shadowRoot.querySelector('.map-heading h2').getBoundingClientRect();
+        const box = lens.getBoundingClientRect();
+        return !lens.hidden
+            && Math.abs(heading.x + heading.width / 2 - (box.x + box.width / 2)) < 2
+            && Math.abs(heading.y + heading.height / 2 - (box.y + box.height / 2)) < 2;
+    }""", timeout=3000)
+
+    map_surface = page.locator("body > main .windy-map-interaction")
+    map_surface.scroll_into_view_if_needed()
+    map_bounds = map_surface.bounding_box()
+    assert map_bounds
+    cursor = [round(map_bounds["x"] + map_bounds["width"] / 2),
+              round(map_bounds["y"] + map_bounds["height"] / 2)]
+    page.mouse.move(*cursor)
+    initial_scroll = page.evaluate("window.scrollY")
+    page.mouse.wheel(0, 80)
+    page.wait_for_function("start => window.scrollY > start + 60", arg=initial_scroll)
+    page.wait_for_function("""([x, y]) => {
+        const lens = document.querySelector('[data-dashboard-magnifier]');
+        const source = document.querySelector('.windy-map-interaction').getBoundingClientRect();
+        const mirror = lens.shadowRoot.querySelector('.magnifier-map-placeholder').getBoundingClientRect();
+        const box = lens.getBoundingClientRect();
+        return !lens.hidden
+            && Math.abs(box.x + box.width / 2 - x) < 1
+            && Math.abs(box.y + box.height / 2 - y) < 1
+            && Math.abs(mirror.x + 2 * (x - source.x) - (box.x + box.width / 2)) < 2
+            && Math.abs(mirror.y + 2 * (y - source.y) - (box.y + box.height / 2)) < 2;
+    }""", arg=cursor, timeout=3000)
+
+    card = page.locator('body > main [data-station-history="ecowitt"] [data-metric-key="temperature"]')
+    canvas = card.locator("canvas")
+    for mode in ("24hr graph", "6hr graph", "Gauge"):
+        expect(card.locator(".eyebrow")).to_have_text(mode)
+        canvas.hover()
+        page.wait_for_function("""() => {
+            const selector = '[data-station-history="ecowitt"] [data-metric-key="temperature"] canvas';
+            const source = document.querySelector(selector);
+            const mirror = document.querySelector('[data-dashboard-magnifier]').shadowRoot.querySelector(selector);
+            if (!mirror || mirror.width !== source.width || mirror.height !== source.height) return false;
+            const pixels = mirror.getContext("2d").getImageData(0, 0, mirror.width, mirror.height).data;
+            return pixels.some((value, index) => index % 4 === 3 && value > 0)
+                && source.toDataURL() === mirror.toDataURL();
+        }""")
+        if mode != "Gauge":
+            card.click()
+
+    page.keyboard.press("Escape")
+    expect(toggle).to_have_attribute("aria-pressed", "false")
+    expect(lens).to_be_hidden()
+
+
+def verify_magnifier_touch(page: Page, base_url: str) -> None:
+    """Send a native Chromium touch gesture and check both lens movement and page scroll."""
+    page.route("https://embed.windy.com/**", lambda route: route.abort())
+    page.goto(base_url)
+    toggle = page.get_by_role("button", name="Dashboard magnifier")
+    lens = page.locator("[data-dashboard-magnifier]")
+    toggle.tap()
+    expect(toggle).to_have_attribute("aria-pressed", "true")
+    cdp = page.context.new_cdp_session(page)
+    try:
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": 185, "y": 630}]})
+        expect(lens).to_be_visible()
+        initial = lens.bounding_box()
+        assert initial
+        for x, y in [(186, 610), (189, 560), (192, 505), (195, 445), (197, 380)]:
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x, "y": y}]})
+        page.wait_for_function("window.scrollY > 30")
+        moved = lens.bounding_box()
+        assert moved and moved["y"] < initial["y"] - 100
+        assert 0 <= moved["x"] and moved["x"] + moved["width"] <= 390
+        assert 0 <= moved["y"] and moved["y"] + moved["height"] <= 844
+    finally:
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        cdp.detach()
+    toggle.tap()
+    expect(toggle).to_have_attribute("aria-pressed", "false")
+    expect(lens).to_be_hidden()
+
+
 def verify_dashboard(page: Page, base_url: str) -> None:
     """Exercise core UI interactions and collect browser/runtime failures."""
     console_errors: list[str] = []
@@ -437,22 +555,68 @@ def verify_dashboard(page: Page, base_url: str) -> None:
     )
     for width in (1440, 390, 320):
         page.set_viewport_size({"width": width, "height": 1200})
-        fields = page.locator(".location-fields").evaluate("""node =>
-            ['#locationName', '#locationTimezone', '#autoLocation', '#locationLatitude', '#locationLongitude', '#locationAltitude'].map(selector =>
+        pane = page.locator('[data-pane="location"]')
+        fields = pane.evaluate("""node =>
+            ['#locationName', '#locationTimezone', '#locationLatitude', '#locationLongitude', '#locationAltitude'].map(selector =>
                 node.querySelector(selector).getBoundingClientRect().toJSON())
         """)
         if width == 1440:
             for row in (fields[:2], fields[2:]):
                 assert max(field["y"] for field in row) - min(field["y"] for field in row) < 1
                 assert all(left["x"] < right["x"] for left, right in zip(row, row[1:]))
-                assert max(field["width"] for field in row) - min(field["width"] for field in row) < 1
             assert fields[0]["y"] < fields[2]["y"]
         else:
             assert all(above["y"] < below["y"] for above, below in zip(fields, fields[1:]))
-        pane = page.locator('[data-pane="location"]')
+        checkbox_bounds = pane.get_by_role("checkbox", name="IP location").bounding_box()
+        detect_bounds = pane.get_by_role("button", name="⌖ Detect & fill from IP").bounding_box()
+        assert checkbox_bounds and detect_bounds and checkbox_bounds["x"] < detect_bounds["x"]
+        assert checkbox_bounds["y"] >= detect_bounds["y"] > fields[-1]["y"]
         assert pane.evaluate("node => node.scrollWidth <= node.clientWidth")
+        assert pane.get_by_role("combobox", name="Hemisphere").evaluate_all("""selects =>
+            selects.every(select => {
+                const style = getComputedStyle(select);
+                return select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) >= 12;
+            })
+        """)
         settings.screenshot(path=RESULTS / f"location-settings-{width}.png")
     page.set_viewport_size({"width": 1440, "height": 1200})
+    latitude = page.locator("#locationLatitude")
+    original_latitude = latitude.input_value()
+    longitude = page.locator("#locationLongitude")
+    original_longitude = longitude.input_value()
+    latitude_dms = page.get_by_role("group", name="Latitude · ° ′ ″")
+    longitude_dms = page.get_by_role("group", name="Longitude · ° ′ ″")
+    latitude.fill("-32.762222222222")
+    expect(latitude_dms.get_by_role("spinbutton", name="Degrees")).to_have_value("32")
+    expect(latitude_dms.get_by_role("spinbutton", name="Arcminutes")).to_have_value("45")
+    expect(latitude_dms.get_by_role("spinbutton", name="Arcseconds")).to_have_value("44")
+    expect(latitude_dms.get_by_role("combobox", name="Hemisphere")).to_have_value("S")
+    longitude_dms.get_by_role("spinbutton", name="Degrees").fill("108")
+    longitude_dms.get_by_role("spinbutton", name="Arcminutes").fill("14")
+    longitude_dms.get_by_role("spinbutton", name="Arcseconds").fill("14")
+    longitude_dms.get_by_role("combobox", name="Hemisphere").select_option("W")
+    expect(longitude).to_have_value("-108.237222222222")
+    longitude_dms.get_by_role("spinbutton", name="Degrees").fill("180")
+    pane.get_by_role("button", name="Save Location").click()
+    expect(settings.locator("[data-settings-status]")).to_contain_text("Check the degrees before saving.")
+
+    ip_location = pane.get_by_role("checkbox", name="IP location")
+    expect(ip_location).not_to_be_checked()
+    detect_url = "**/api/location/detect"
+    page.route(detect_url, lambda route: route.fulfill(json={
+        "ok": True, "latitude": 32.762222222222, "longitude": -108.237222222222,
+        "provider": "fixture", "timezone": "America/Denver",
+    }))
+    pane.get_by_role("button", name="⌖ Detect & fill from IP").click()
+    expect(latitude).to_have_value("32.762222222222")
+    expect(latitude_dms.get_by_role("combobox", name="Hemisphere")).to_have_value("N")
+    expect(longitude).to_have_value("-108.237222222222")
+    expect(longitude_dms.get_by_role("spinbutton", name="Degrees")).to_have_value("108")
+    expect(longitude_dms.get_by_role("combobox", name="Hemisphere")).to_have_value("W")
+    expect(ip_location).not_to_be_checked()
+    page.unroute(detect_url)
+    latitude.fill(original_latitude)
+    longitude.fill(original_longitude)
     station_tab = page.locator('[data-settings-pane="station"]')
     station_tab.click()
     page.locator('[data-station-card="ecowitt"] > summary').click()
@@ -480,12 +644,12 @@ def verify_dashboard(page: Page, base_url: str) -> None:
     station_tab.press("ArrowUp")
     assert page.locator('[data-pane="location"]').is_visible()
     # Saving re-renders the dashboard and keeps other panes' drafts intact.
-    page.locator("#autoLocation").select_option("false")
+    ip_location.uncheck()
     page.locator("#locationName").fill("Updated station")
     page.locator("#locationAltitude").fill("5000")
     page.locator('[data-save-pane="location"]').click()
     expect(page.locator("#station-title")).to_have_text("Updated station")
-    expect(page.locator("#autoLocation")).to_have_value("false")
+    expect(ip_location).not_to_be_checked()
     expect(page.locator("#locationAltitude")).to_have_value("5000")
     expect(page.locator("#locationAltitude")).to_have_attribute("value", "5000.0")
     expect(page.locator('[name="altitude_unit"]')).to_have_value("ft")
@@ -1398,27 +1562,41 @@ def verify_windy_layers(page: Page, base_url: str) -> None:
     page.clock.pause_at(start + timedelta(seconds=1))
     page.goto(base_url, wait_until="domcontentloaded")
     frame = page.locator("[data-windy-map]")
+    card = page.locator(".map-card")
+    guard = card.get_by_role("button", name="Click to interact with map")
+    labels = card.get_by_role("list", name="Windy overlays")
+    active = labels.locator('[aria-current="true"]')
+    expect(labels.get_by_role("listitem")).to_have_text(["Radar", "Satellite", "Wind", "Rain", "Temperature"])
 
     def layer_query():
         return parse_qs(urlsplit(frame.get_attribute("src")).query)
 
     initial = layer_query()
     assert initial["overlay"] == initial["product"] == ["radar"]
+    expect(active).to_have_text("Radar")
+    expect(frame).to_have_css("pointer-events", "none")
     page.clock.fast_forward(12_999)
     assert layer_query() == initial
     page.clock.fast_forward(1)
     satellite = layer_query()
     assert satellite == {**initial, "overlay": ["satellite"], "product": ["satellite"]}
+    expect(active).to_have_text("Satellite")
 
-    page.locator("[data-windy-guard]").dispatch_event("click")
+    guard.dispatch_event("click")
+    expect(guard).to_have_attribute("aria-pressed", "true")
+    expect(frame).to_have_css("pointer-events", "auto")
     page.clock.fast_forward(26_000)
     assert layer_query() == satellite
-    page.locator("[data-windy-interaction]").dispatch_event("mouseleave")
+    expect(active).to_have_text("Satellite")
+    card.dispatch_event("mouseleave")
+    expect(guard).to_have_attribute("aria-pressed", "false")
+    expect(frame).to_have_css("pointer-events", "none")
     page.clock.fast_forward(12_999)
     assert layer_query() == satellite
     page.clock.fast_forward(1)
     wind = layer_query()
     assert wind == {**initial, "overlay": ["wind"], "product": ["ecmwf"]}
+    expect(active).to_have_text("Wind")
 
     frame.evaluate("node => node.scrollIntoView()")
     reload_button = page.locator("[data-reset-windy]")
@@ -1426,9 +1604,34 @@ def verify_windy_layers(page: Page, base_url: str) -> None:
         reload_button.dispatch_event("click")
     expect(reload_button).to_have_text("Reload")
     assert layer_query() == wind
-    for overlay, product in (("rain", "ecmwf"), ("temp", "ecmwf"), ("radar", "radar")):
+    expect(active).to_have_text("Wind")
+    for overlay, product, label in (
+        ("rain", "ecmwf", "Rain"), ("temp", "ecmwf", "Temperature"), ("radar", "radar", "Radar"),
+    ):
         page.clock.fast_forward(13_000)
         assert layer_query() == {**initial, "overlay": [overlay], "product": [product]}
+        expect(active).to_have_text(label)
+
+    for width in (1440, 820, 390, 320):
+        page.set_viewport_size({"width": width, "height": 900})
+        heading, title, button, overlays = card.evaluate("""node =>
+            ['.map-heading', 'h2', '[data-windy-guard]', '.windy-layers'].map(selector =>
+                node.querySelector(selector).getBoundingClientRect().toJSON())
+        """)
+        assert button["y"] >= title["y"] + title["height"]
+        assert abs(button["x"] - title["x"]) < 1
+        assert abs(overlays["x"] + overlays["width"] / 2 - heading["x"] - heading["width"] / 2) < 1
+        if width == 1440:
+            assert abs(overlays["y"] - title["y"]) < 1
+        else:
+            assert overlays["y"] >= button["y"] + button["height"]
+        assert card.evaluate("node => node.scrollWidth <= node.clientWidth")
+
+    card.locator("[data-windy-interaction]").dispatch_event("click")
+    expect(guard).to_have_attribute("aria-pressed", "true")
+    guard.dispatch_event("keydown", {"key": "Escape"})
+    expect(guard).to_have_attribute("aria-pressed", "false")
+    expect(guard).to_be_focused()
 
 
 def run_browser_check(base_url: str) -> None:
@@ -1445,6 +1648,12 @@ def run_browser_check(base_url: str) -> None:
                 verify_windy_layers(windy_context.new_page(), base_url)
             with browser.new_page(viewport={"width": 1440, "height": 1200}) as background_page:
                 verify_background_preview(background_page, base_url)
+            with browser.new_page(viewport={"width": 1440, "height": 900}) as magnifier_page:
+                verify_magnifier(magnifier_page, base_url)
+            with browser.new_page(
+                viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True,
+            ) as touch_page:
+                verify_magnifier_touch(touch_page, base_url)
             with browser.new_page(locale="en-US", timezone_id="Pacific/Honolulu") as metric_page:
                 verify_metric_stat_timestamps(metric_page, base_url)
             verify_dashboard(page, base_url)

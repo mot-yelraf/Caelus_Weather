@@ -1,4 +1,13 @@
 {
+  "Radar": "Radar",
+  "Satellite": "Satélite",
+  "Windy overlays": "Camadas do Windy",
+  "Dashboard magnifier": "Lupa do painel",
+  "Degrees": "Graus",
+  "Arcminutes": "Minutos de arco",
+  "Arcseconds": "Segundos de arco",
+  "Hemisphere": "Hemisfério",
+  "At the coordinate limit, minutes and seconds must be zero.": "No limite da coordenada, os minutos e os segundos devem ser zero.",
   " · cached": " · em cache",
   "(below horizon)": "(abaixo do horizonte)",
   "1 Year": "1 ano",

@@ -1,4 +1,13 @@
 {
+  "Radar": "रडार",
+  "Satellite": "उपग्रह",
+  "Windy overlays": "Windy की मानचित्र परतें",
+  "Dashboard magnifier": "डैशबोर्ड आवर्धक",
+  "Degrees": "डिग्री",
+  "Arcminutes": "चाप मिनट",
+  "Arcseconds": "चाप सेकंड",
+  "Hemisphere": "गोलार्ध",
+  "At the coordinate limit, minutes and seconds must be zero.": "निर्देशांक की सीमा पर मिनट और सेकंड शून्य होने चाहिए।",
   " · cached": " · कैश से",
   "(below horizon)": "(क्षितिज के नीचे)",
   "1 Year": "1 वर्ष",

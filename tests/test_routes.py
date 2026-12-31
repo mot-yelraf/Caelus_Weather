@@ -567,6 +567,7 @@ def test_dashboard_includes_scene_themes_settings_modal_and_lunar_cycle() -> Non
     assert "data-windy-interaction" in response.text
     assert "data-windy-guard" in response.text
     assert "Click to interact with map" in response.text
+    assert 'data-windy-layer aria-current="true">Radar</li>' in response.text
     assert "overlay=radar" in response.text
     assert "data-station-history" in response.text
     assert "24-hour sensor metrics" in response.text
@@ -1111,7 +1112,7 @@ def test_map_interaction_gate_and_metric_graph_contract() -> None:
     script = (root / "static" / "dashboard.js").read_text(encoding="utf-8")
 
     assert 'windyGuard.addEventListener("click"' in script
-    assert 'windyInteraction.addEventListener("mouseleave"' in script
+    assert 'mapCard.addEventListener("mouseleave"' in script
     assert 'event.key === "Escape"' in script
     assert 'fetch(stationUrl("/api/metrics/24h", key)' in script
     assert "function drawMetricGraph(" in script
@@ -1138,7 +1139,7 @@ def test_map_interaction_gate_and_metric_graph_contract() -> None:
     assert "function drawCompassGauge(" in script
     assert 'displayStyle === "graph24hr" ? "graph6hr"' in script
     assert "wind-rose-controls" not in script
-    assert ".windy-map-interaction.is-active .windy-map-guard" in css
+    assert ".windy-map-interaction:not(.is-active) iframe { pointer-events: none; }" in css
     assert "grid-template-columns: repeat(4, minmax(0, 1fr))" in css
     assert ".wind-rose-controls" in css
 

@@ -1,4 +1,13 @@
 {
+  "Radar": "Радар",
+  "Satellite": "Супутник",
+  "Windy overlays": "Шари карти Windy",
+  "Dashboard magnifier": "Лупа панелі",
+  "Degrees": "Градуси",
+  "Arcminutes": "Кутові хвилини",
+  "Arcseconds": "Кутові секунди",
+  "Hemisphere": "Півкуля",
+  "At the coordinate limit, minutes and seconds must be zero.": "На межі діапазону координати хвилини й секунди мають дорівнювати нулю.",
   " · cached": " · з кешу",
   "(below horizon)": "(під горизонтом)",
   "1 Year": "1 рік",

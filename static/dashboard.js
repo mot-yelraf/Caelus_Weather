@@ -846,7 +846,8 @@ function displayClock(value, fallback) {
     const pane = event.target.closest("[data-pane]");
     if (pane) activatePane(pane.dataset.pane, false);
     if (settingsStatus) {
-      const fieldName = event.target.closest("label")?.querySelector("span")?.textContent || t("highlighted field");
+      const fieldName = event.target.getAttribute("aria-label")
+        || event.target.closest("label")?.querySelector("span")?.textContent || t("highlighted field");
       showToast(settingsStatus, t("Check the {field} before saving.", {field: fieldName.toLocaleLowerCase(displayRegion)}), true);
     }
   }, true);
@@ -865,7 +866,7 @@ function displayClock(value, fallback) {
     formData.append("csrf_token", form.querySelector('input[name="csrf_token"]')?.value || "");
     formData.append("settings_pane", paneName);
     controls.forEach((control) => {
-      if (!control.name || control.disabled) return;
+      if (!control.name || control.disabled || control.closest("[data-dms]")) return;
       if (control.type === "radio" && !control.checked) return;
       if (control.type === "checkbox") {
         formData.append(control.name, control.checked ? "true" : "false");
@@ -1416,6 +1417,52 @@ function displayClock(value, fallback) {
     showPage();
   });
 
+  const coordinates = Array.from(form.querySelectorAll("[data-coordinate]"), (coordinate) => {
+    const decimal = coordinate.querySelector("[data-decimal-coordinate]");
+    const dms = coordinate.querySelector("[data-dms]");
+    const parts = Array.from(dms.querySelectorAll("input"));
+    const [degrees, minutes, seconds] = parts;
+    const hemisphere = dms.querySelector("select");
+
+    function syncDms() {
+      const value = decimal.valueAsNumber;
+      const valid = decimal.validity.valid && Number.isFinite(value);
+      degrees.setCustomValidity("");
+      parts.forEach((part) => { part.required = valid; });
+      if (!valid) {
+        parts.forEach((part) => { part.value = ""; });
+        return;
+      }
+      // Round total arcseconds first so a rollover carries into minutes or degrees.
+      const total = Math.round(Math.abs(value) * 3600 * 1e6);
+      degrees.value = Math.floor(total / (3600 * 1e6));
+      minutes.value = Math.floor(total / (60 * 1e6)) % 60;
+      seconds.value = (total % (60 * 1e6)) / 1e6;
+      hemisphere.selectedIndex = decimal.value.startsWith("-") ? 1 : 0;
+    }
+
+    function validateDms() {
+      const hasParts = parts.some((part) => part.value !== "" || part.validity.badInput);
+      parts.forEach((part) => { part.required = hasParts; });
+      const atLimit = degrees.valueAsNumber === Number(decimal.max);
+      degrees.setCustomValidity(atLimit && (minutes.valueAsNumber > 0 || seconds.valueAsNumber > 0)
+        ? t("At the coordinate limit, minutes and seconds must be zero.") : "");
+      return hasParts;
+    }
+
+    decimal.addEventListener("input", syncDms);
+    dms.addEventListener("input", () => {
+      if (!validateDms()) {
+        decimal.value = "";
+      } else if (parts.every((part) => part.validity.valid)) {
+        const value = degrees.valueAsNumber + minutes.valueAsNumber / 60 + seconds.valueAsNumber / 3600;
+        decimal.value = `${hemisphere.selectedIndex === 1 ? "-" : ""}${Number(value.toFixed(12))}`;
+      }
+    });
+    syncDms();
+    return {decimal, syncDms, validateDms};
+  });
+
   const detectButton = dialog.querySelector("[data-detect-location]");
   const detectStatus = settingsStatus;
   if (detectButton) {
@@ -1431,11 +1478,12 @@ function displayClock(value, fallback) {
         });
         const payload = await response.json();
         if (!response.ok || !payload.ok) throw new Error(payload.reason || t("Location detection failed"));
-        document.getElementById("locationLatitude").value = Number(payload.latitude).toFixed(4);
-        document.getElementById("locationLongitude").value = Number(payload.longitude).toFixed(4);
+        coordinates.forEach(({decimal, syncDms}) => {
+          decimal.value = payload[decimal.name];
+          syncDms();
+        });
         document.getElementById("locationTimezone").value = payload.timezone || "UTC";
         if (payload.location_name) document.getElementById("locationName").value = payload.location_name;
-        document.getElementById("autoLocation").value = "true";
         if (detectStatus) showToast(detectStatus, t("Located via {provider}. Save Location to refresh the dashboard.", {provider: payload.provider}));
       } catch (error) {
         if (detectStatus) showToast(detectStatus, t(error.message) || t("Location detection failed"), true);
@@ -1816,27 +1864,37 @@ function displayClock(value, fallback) {
   const windyGuard = document.querySelector("[data-windy-guard]");
   if (windyFrame && windyInteraction && windyGuard) {
     const layerUrls = JSON.parse(windyFrame.dataset.windyLayers);
+    const mapCard = windyInteraction.closest(".map-card");
+    const layerLabels = mapCard.querySelectorAll("[data-windy-layer]");
     let layerIndex = 0;
     let rotationTimer;
     const scheduleWindyRotation = () => {
       window.clearInterval(rotationTimer);
       if (windyInteraction.classList.contains("is-active")) return;
       rotationTimer = window.setInterval(() => {
+        layerLabels[layerIndex].removeAttribute("aria-current");
         layerIndex = (layerIndex + 1) % layerUrls.length;
         windyFrame.src = layerUrls[layerIndex];
+        layerLabels[layerIndex].setAttribute("aria-current", "true");
       }, 13_000);
     };
     const setWindyActive = (active) => {
       if (windyInteraction.classList.contains("is-active") === active) return;
       windyInteraction.classList.toggle("is-active", active);
       windyFrame.setAttribute("tabindex", active ? "0" : "-1");
+      windyGuard.setAttribute("aria-pressed", String(active));
       scheduleWindyRotation();
     };
-    windyGuard.addEventListener("click", () => {
+    const activateWindy = () => {
       setWindyActive(true);
       windyFrame.focus();
+    };
+    windyGuard.addEventListener("click", () => {
+      if (windyInteraction.classList.contains("is-active")) setWindyActive(false);
+      else activateWindy();
     });
-    windyInteraction.addEventListener("mouseleave", () => setWindyActive(false));
+    windyInteraction.addEventListener("click", activateWindy);
+    mapCard.addEventListener("mouseleave", () => setWindyActive(false));
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && windyInteraction.classList.contains("is-active")) {
         setWindyActive(false);
@@ -3377,6 +3435,7 @@ function displayClock(value, fallback) {
           }
         });
       });
+      coordinates.forEach(({validateDms}) => validateDms());
       if (Array.from(metricDisplayStation.options).some((option) => (
         option.value === saved.metricStation && !option.disabled
       ))) metricDisplayStation.value = saved.metricStation;
