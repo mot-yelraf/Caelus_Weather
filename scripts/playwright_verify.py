@@ -531,8 +531,11 @@ def verify_dashboard(page: Page, base_url: str) -> None:
     page.locator("[data-open-settings]").click()
     settings = page.locator("#settingsDialog")
     assert settings.evaluate("dialog => dialog.open")
-    expect(settings.locator(".modal-header .eyebrow")).to_contain_text("Caelus v0.")
-    assert "v0." not in page.locator(".site-header").inner_text()
+    app_version = re.compile(r"\bv\d+\.\d{2}\.\d{3}\.\d+\b")
+    expect(settings.locator(".modal-header .eyebrow")).to_have_text(
+        re.compile(rf"^Caelus {app_version.pattern}$")
+    )
+    expect(page.locator(".site-header")).not_to_contain_text(app_version)
     expect(settings.get_by_role("tab")).to_have_text(["Appearance", "Data", "Forecast", "Location", "Station"])
     expect(settings.get_by_role("tab", selected=True)).to_have_text("Appearance")
     expect(settings.get_by_role("tab", selected=True)).to_be_focused()

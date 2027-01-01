@@ -164,11 +164,11 @@ Pull requests should:
 - Add regression coverage for bug fixes
 - Update documentation when behavior changes
 - Avoid unrelated formatting or refactoring churn
-- Update `caelus/__init__.py` according to the repository versioning rule when
-  code content changes
+- Update `caelus/__init__.py` according to the [repository versioning rule](AGENTS.md#versioning-rule)
+  when code content changes
 
 ## Project Maturity
 
-Caelus is a pre-1.0 project under active development. Internal structure and
+Caelus is under active development. Internal structure and
 configuration may evolve, but deployed settings, historical readings, and
 normalized metric contracts should remain compatible whenever practical.

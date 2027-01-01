@@ -285,10 +285,10 @@ project-specific conventions.
 ## Versioning Rule
 
 When you make a code content change, update the canonical `__version__` in
-`caelus/__init__.py` using:
+`caelus/__init__.py` using this format for major version 1.
 
 ```text
-v0.<year>.<doy>.<x>
+v1.<year>.<doy>.<x>
 ```
 
 - `<year>`: 2-digit year.
@@ -297,6 +297,9 @@ v0.<year>.<doy>.<x>
 
 If the date matches today, increment `<x>` by 1. If the date has changed,
 reset `<x>` to `1`.
+
+Change the major version only when the repository owner explicitly instructs
+you to do so. Update the format in this section when the major version changes.
 
 Documentation-only changes, including edits to this file, do not require a
 version bump.

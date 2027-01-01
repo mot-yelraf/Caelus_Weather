@@ -53,7 +53,8 @@ def write_macos_app_launcher(runtime_dir: Path) -> Path:
     executable_dir.mkdir(parents=True, exist_ok=True)
     resources.mkdir(parents=True, exist_ok=True)
     icon = runtime_dir / "static/icons/caelus-desktop-icon.icns"
-    version = __version__.removeprefix("v0.")
+    # The bundle metadata uses the three numeric date and patch components.
+    version = __version__.split(".", 1)[1]
     info.write_bytes(plistlib.dumps({
         "CFBundleDisplayName": "Caelus",
         "CFBundleName": "Caelus",
