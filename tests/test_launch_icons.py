@@ -39,6 +39,9 @@ def test_macos_bundle_launches_selected_runtime_and_updates_without_data_loss(
     info = plistlib.loads((bundle / "Contents/Info.plist").read_bytes())
     assert bundle == tmp_path / "Applications/Caelus.app"
     assert info["CFBundleIdentifier"] == launch_icons.MACOS_LAUNCHER_ID
+    _, year, day_of_year, patch = launch_icons.__version__.split(".")
+    assert info["CFBundleShortVersionString"] == f"{year}.{day_of_year}.{patch}"
+    assert info["CFBundleVersion"] == f"{year}.{day_of_year}.{patch}"
     assert info["CaelusInstallDirectory"] == str(runtime)
     assert info["LSUIElement"] is True
     assert "Ecowitt gateway" in info["NSLocalNetworkUsageDescription"]
